@@ -19,6 +19,11 @@ export default function LoginPage() {
       const params = new URLSearchParams(window.location.search);
       if (params.get('sessionExpired') === 'true') {
         setSessionExpiredNotice(true);
+        try {
+          localStorage.removeItem('savvey_last_active');
+        } catch {
+          // Ignore storage errors
+        }
         return;
       }
     }
@@ -61,6 +66,11 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok) {
+        try {
+          localStorage.setItem('savvey_last_active', String(Date.now()));
+        } catch {
+          // Ignore storage errors
+        }
         window.location.href = '/dashboard';
       } else {
         setError(data.error || 'Invalid email or password. Please try again.');

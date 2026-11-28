@@ -62,9 +62,9 @@ export async function POST(request: Request) {
       if (!recipient.email) continue;
       const firstName = recipient.firstName || recipient.name.split(' ')[0] || recipient.name;
       const hasSignOff = /kind regards|best regards|warm regards|regards|sincerely/i.test(message);
-      const signOff = hasSignOff ? '' : '<br /><br />Kind regards,<br /><b>Savvey Savers Network Support</b><br /><a href="https://savveysavers.com" style="color: #0E4F45;">https://savveysavers.com</a>';
+      const signOff = hasSignOff ? '' : '<p style="margin: 12px 0 0 0; line-height: 1.5;">Kind regards,<br /><b>Savvey Savers Network Support</b><br /><a href="https://savveysavers.com" style="color: #0E4F45;">https://savveysavers.com</a></p>';
       const formattedMessage = renderFormattedHtml(message, { forEmail: true });
-      const personalizedBody = `Dear <b>${firstName}</b>,<br /><br />${formattedMessage}${signOff}`;
+      const personalizedBody = `<p style="margin: 0 0 12px 0; line-height: 1.5;">Dear <b>${firstName}</b>,</p>${formattedMessage}${signOff}`;
 
       try {
         const mailRes = await sendEmail({

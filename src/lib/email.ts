@@ -45,16 +45,17 @@ function wrapInEmailTemplate({
     return bodyHtml;
   }
 
-  // Convert basic line breaks if not already containing paragraph tags or tables
+  // Convert basic line breaks if not already containing paragraph/block tags
   let formattedBody = bodyHtml;
-  if (!bodyHtml.includes('<p>') && !bodyHtml.includes('<div>') && !bodyHtml.includes('<table')) {
+  const hasBlockTags = /<(p|div|table|ul|ol)[\s>]/i.test(bodyHtml);
+  if (!hasBlockTags) {
     formattedBody = bodyHtml
       .split(/\n{2,}/)
-      .map(para => `<p style="margin: 0 0 16px 0; line-height: 1.65; color: #1e293b; font-size: 15px;">${para.replace(/\n/g, '<br />')}</p>`)
+      .map(para => `<p style="margin: 0 0 14px 0; line-height: 1.55; color: #1e293b; font-size: 15px;">${para.replace(/\n/g, '<br />')}</p>`)
       .join('');
   } else {
-    // If it has paragraphs or tables, convert double newlines outside tags into spacing
-    formattedBody = formattedBody.replace(/\n\n+/g, '<br /><br />');
+    // If it has block tags, avoid converting newlines between tags into extra <br /> spacing
+    formattedBody = formattedBody.replace(/\n\n+/g, '');
   }
 
   const logoUrl = 'https://www.savveysavers.com/logo_new-removebg-preview.png';

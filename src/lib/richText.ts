@@ -53,20 +53,40 @@ export function renderFormattedHtml(rawText: string, options: { forEmail?: boole
     return `${prefix}<a href="${url}" target="_blank" rel="noopener noreferrer" style="${linkStyle}">${url}</a>`;
   });
 
-  // Step 6: Process line-by-line for bullet lists (- or * or •) and numbered lists (1. 2.)
+  // Step 6: Process line-by-line for paragraphs, bullet lists (- or * or •) and numbered lists (1. 2.)
   const lines = text.split(/\r?\n/);
   const output: string[] = [];
   let inList: 'ul' | 'ol' | null = null;
+  let paragraphLines: string[] = [];
 
+  const pStyle = forEmail
+    ? 'margin: 0 0 12px 0; line-height: 1.5;'
+    : 'margin: 0 0 8px 0; line-height: 1.5;';
   const ulStyle = forEmail
-    ? 'margin: 12px 0 16px 0; padding-left: 24px; color: inherit; list-style-type: disc;'
-    : 'margin: 8px 0 10px 0; padding-left: 20px; color: inherit; list-style-type: disc;';
+    ? 'margin: 4px 0 12px 0; padding-left: 22px; color: inherit; list-style-type: disc;'
+    : 'margin: 4px 0 8px 0; padding-left: 20px; color: inherit; list-style-type: disc;';
   const olStyle = forEmail
-    ? 'margin: 12px 0 16px 0; padding-left: 24px; color: inherit; list-style-type: decimal;'
-    : 'margin: 8px 0 10px 0; padding-left: 20px; color: inherit; list-style-type: decimal;';
+    ? 'margin: 4px 0 12px 0; padding-left: 22px; color: inherit; list-style-type: decimal;'
+    : 'margin: 4px 0 8px 0; padding-left: 20px; color: inherit; list-style-type: decimal;';
   const liStyle = forEmail
-    ? 'margin-bottom: 6px; line-height: 1.55;'
-    : 'margin-bottom: 4px; line-height: 1.5;';
+    ? 'margin-bottom: 4px; line-height: 1.5;'
+    : 'margin-bottom: 3px; line-height: 1.45;';
+
+  const flushParagraph = () => {
+    if (paragraphLines.length > 0) {
+      output.push(`<p style="${pStyle}">${paragraphLines.join('<br />')}</p>`);
+      paragraphLines = [];
+    }
+  };
+
+  // Helper to peek at the next non-empty line to avoid breaking a list over a blank line
+  const peekNextNonEmpty = (startIdx: number): string | null => {
+    for (let j = startIdx + 1; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (t !== '') return t;
+    }
+    return null;
+  };
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -78,6 +98,7 @@ export function renderFormattedHtml(rawText: string, options: { forEmail?: boole
     const numMatch = trimmed.match(/^\d+[\.)]\s+(.+)$/);
 
     if (bulletMatch) {
+      flushParagraph();
       if (inList === 'ol') {
         output.push('</ol>');
         inList = null;
@@ -88,6 +109,7 @@ export function renderFormattedHtml(rawText: string, options: { forEmail?: boole
       }
       output.push(`<li style="${liStyle}">${bulletMatch[1]}</li>`);
     } else if (numMatch) {
+      flushParagraph();
       if (inList === 'ul') {
         output.push('</ul>');
         inList = null;
@@ -97,25 +119,30 @@ export function renderFormattedHtml(rawText: string, options: { forEmail?: boole
         inList = 'ol';
       }
       output.push(`<li style="${liStyle}">${numMatch[1]}</li>`);
+    } else if (trimmed === '') {
+      flushParagraph();
+      if (inList) {
+        const nextLine = peekNextNonEmpty(i);
+        const staysInUl = inList === 'ul' && nextLine && /^[-*•]\s+/.test(nextLine);
+        const staysInOl = inList === 'ol' && nextLine && /^\d+[\.)]\s+/.test(nextLine);
+        if (!staysInUl && !staysInOl) {
+          output.push(inList === 'ul' ? '</ul>' : '</ol>');
+          inList = null;
+        }
+      }
     } else {
       if (inList) {
         output.push(inList === 'ul' ? '</ul>' : '</ol>');
         inList = null;
       }
-      if (trimmed === '') {
-        output.push('<br />');
-      } else {
-        output.push(forEmail ? `<p style="margin: 0 0 12px 0; line-height: 1.6;">${line}</p>` : `<div>${line}</div>`);
-      }
+      paragraphLines.push(line);
     }
   }
 
+  flushParagraph();
   if (inList) {
     output.push(inList === 'ul' ? '</ul>' : '</ol>');
   }
 
-  let finalHtml = output.join('\n');
-  // Collapse excessive breaks
-  finalHtml = finalHtml.replace(/(<br \/>\s*){2,}/g, '<br /><br />');
-  return finalHtml;
+  return output.join('');
 }
