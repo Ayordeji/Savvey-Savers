@@ -39,6 +39,13 @@ export default function SessionTimeout() {
 
   const checkInactivity = useCallback(() => {
     try {
+      // If the user just logged in on the server, reset the client activity timer
+      if (typeof document !== 'undefined' && document.cookie.includes('savvey_just_logged_in=1')) {
+        localStorage.setItem(STORAGE_KEY, String(Date.now()));
+        document.cookie = 'savvey_just_logged_in=; path=/; max-age=0';
+        return;
+      }
+
       const stored = localStorage.getItem(STORAGE_KEY);
       if (!stored) {
         // Initialize if not present

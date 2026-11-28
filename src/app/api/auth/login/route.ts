@@ -122,6 +122,17 @@ export async function POST(request: Request) {
       maxAge: 60 * 60 * 1, // 1 hour maximum session lifetime
     });
 
+    // Signal client-side SessionTimeout that a fresh login just occurred
+    response.cookies.set({
+      name: 'savvey_just_logged_in',
+      value: '1',
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60,
+    });
+
     // Record login audit event
     try {
       await db.auditLog.create({
