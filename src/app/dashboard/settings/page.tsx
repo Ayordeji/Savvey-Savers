@@ -29,9 +29,24 @@ function SettingsContent() {
   const dialog = useDialog();
   const searchParams = useSearchParams();
 
-  // Tab State: 'security' | 'commitment' | 'email-templates' | 'migration'
+  // Tab State: 'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration'
   const tabParam = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState<'security' | 'commitment' | 'email-templates' | 'migration'>('security');
+  const [activeTab, setActiveTab] = useState<'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration'>('security');
+
+  // Business Profile State
+  const [businessProfile, setBusinessProfile] = useState({
+    legalName: 'Savvey Savers Network Limited',
+    tradingName: 'Savvey Savers Collective',
+    address: '',
+    contactEmail: 'admin@savveysavers.com',
+    bankAccountName: 'Savvey Savers Network Limited',
+    sortCode: '',
+    accountNumber: '',
+    vatNumber: '',
+    vatRate: 0,
+    baseMembershipFee: 35.99,
+    additionalSlotAdminFee: 10
+  });
 
   // Migration Panel State
   const [migrationMode, setMigrationMode] = useState<'CSV' | 'JSON'>('CSV');
@@ -204,6 +219,9 @@ function SettingsContent() {
         }
         if (data.emailTemplates && data.emailTemplates.length > 0) {
           setEmailTemplates(data.emailTemplates);
+        }
+        if (data.businessProfile) {
+          setBusinessProfile((prev) => ({ ...prev, ...data.businessProfile }));
         }
       }
     } catch (err) {
@@ -388,13 +406,14 @@ function SettingsContent() {
   const enabledNotificationsCount = Object.values(notificationSettings).filter(Boolean).length;
   const configuredCollectionMonthsCount = Object.keys(collectionMonthsMap).length;
 
-  type MainTab = 'security' | 'commitment' | 'email-templates' | 'migration';
+  type MainTab = 'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration';
   type CommitmentSubTab = 'overview' | 'collection_month' | 'notifications' | 'saving_goals' | 'commitment_amounts';
 
   const sectionTitles: Record<MainTab, string> = {
     security: 'Security Questions',
     commitment: 'Manage Commitments',
     'email-templates': 'Email Templates',
+    'business-profile': 'Business Profile',
     migration: 'Data Migration',
   };
 
@@ -402,6 +421,7 @@ function SettingsContent() {
     security: 'Configure security verification questions used for administrative identity validation.',
     commitment: 'Configure rotating savings cycle rules, collection availability, notifications, and commitment amounts.',
     'email-templates': 'Customize and manage automated transactional emails sent to platform savers.',
+    'business-profile': 'Store Savvey Savers legal, bank, and fee configuration for automated notices, receipts, and invoices.',
     migration: 'Import and synchronize legacy member accounts, commitments, and historical data.',
   };
 
@@ -476,6 +496,7 @@ function SettingsContent() {
           { key: 'security' as const, label: 'Security Questions', icon: ShieldCheck },
           { key: 'commitment' as const, label: 'Manage Commitments', icon: Settings },
           { key: 'email-templates' as const, label: 'Email Templates', icon: FileText },
+          { key: 'business-profile' as const, label: 'Business Profile', icon: Bell },
           { key: 'migration' as const, label: 'Data Migration', icon: Database },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -1609,6 +1630,165 @@ function SettingsContent() {
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* 5. BUSINESS PROFILE TAB */}
+          {activeTab === 'business-profile' && (
+            <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', border: '1px solid #ECE8E2', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#111827', margin: 0, fontFamily: 'var(--font-family-title)' }}>
+                  Savvey Savers Business Profile &amp; Bank Details
+                </h3>
+                <p style={{ fontSize: '0.82rem', color: '#6B7280', marginTop: '4px', margin: 0 }}>
+                  These details are automatically pulled into Monthly Contribution Notices, Contribution Receipts, Fee Invoices, and Harvest Statements.
+                </p>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Legal Business Name</label>
+                  <input
+                    type="text"
+                    value={businessProfile.legalName}
+                    onChange={(e) => setBusinessProfile((p) => ({ ...p, legalName: e.target.value }))}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Trading / Collective Name</label>
+                  <input
+                    type="text"
+                    value={businessProfile.tradingName}
+                    onChange={(e) => setBusinessProfile((p) => ({ ...p, tradingName: e.target.value }))}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Official Contact Email</label>
+                  <input
+                    type="email"
+                    value={businessProfile.contactEmail}
+                    onChange={(e) => setBusinessProfile((p) => ({ ...p, contactEmail: e.target.value }))}
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Registered Business Address</label>
+                  <input
+                    type="text"
+                    value={businessProfile.address}
+                    onChange={(e) => setBusinessProfile((p) => ({ ...p, address: e.target.value }))}
+                    placeholder="e.g. 123 High Street, London, UK"
+                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid #ECE8E2', paddingTop: '16px' }}>
+                <h4 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0E4F45', margin: '0 0 12px 0' }}>Bank Payment Instructions</h4>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Account Name</label>
+                    <input
+                      type="text"
+                      value={businessProfile.bankAccountName}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, bankAccountName: e.target.value }))}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Sort Code</label>
+                    <input
+                      type="text"
+                      value={businessProfile.sortCode}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, sortCode: e.target.value }))}
+                      placeholder="e.g. 04-00-75"
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Account Number</label>
+                    <input
+                      type="text"
+                      value={businessProfile.accountNumber}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, accountNumber: e.target.value }))}
+                      placeholder="e.g. 12345678"
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ borderTop: '1px solid #ECE8E2', paddingTop: '16px' }}>
+                <h4 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0E4F45', margin: '0 0 12px 0' }}>Fee &amp; VAT Configuration</h4>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Base Membership Fee (£)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={businessProfile.baseMembershipFee}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, baseMembershipFee: parseFloat(e.target.value) || 0 }))}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>Additional Slot Admin Fee (£)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={businessProfile.additionalSlotAdminFee}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, additionalSlotAdminFee: parseFloat(e.target.value) || 0 }))}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>VAT Rate (%) — Defaults to 0</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={businessProfile.vatRate}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, vatRate: parseFloat(e.target.value) || 0 }))}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>VAT Number (Optional)</label>
+                    <input
+                      type="text"
+                      value={businessProfile.vatNumber}
+                      onChange={(e) => setBusinessProfile((p) => ({ ...p, vatNumber: e.target.value }))}
+                      placeholder="Leave blank if not VAT registered"
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.88rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveSettingKey('businessProfile', businessProfile, 'Business Profile')}
+                  style={{
+                    backgroundColor: '#1B4332',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '10px',
+                    padding: '10px 24px',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <Save size={16} />
+                  <span>{saving ? 'Saving...' : 'Save Business Profile'}</span>
+                </button>
+              </div>
             </div>
           )}
         </>

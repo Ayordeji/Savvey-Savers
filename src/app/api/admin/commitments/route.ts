@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import { sendTemplatedEmail } from '@/lib/email';
 
 async function getUserSession() {
   const cookieStore = await cookies();
@@ -165,16 +166,38 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { memberId, amount, goal, collectionMonth, collectionYear, endDate, requestCollection } = await request.json();
+    const body = await request.json();
+    const { memberId, amount, goal, collectionMonth, collectionYear, endDate, requestCollection, slots } = body;
 
     // Verify member permissions
     // Members can only create commitments for themselves
     const targetMemberId = session.role === 'ADMIN' ? memberId : session.id;
 
-    // Removed manual memberId regex validation. Prisma findUnique handles invalid formats safely.
+    // Normalize single or multi-slot payload (max 4 slots)
+    const normalizedSlots: Array<{ amount: number; goal: string }> = [];
+    if (Array.isArray(slots) && slots.length > 0) {
+      const firstNonEmptyGoal = slots.find((s: any) => s?.goal && String(s.goal).trim())?.goal || goal || 'Savings';
+      for (const s of slots.slice(0, 4)) {
+        const amt = parseFloat(s?.amount);
+        if (!isNaN(amt) && amt > 0) {
+          normalizedSlots.push({
+            amount: amt,
+            goal: (s?.goal && String(s.goal).trim()) ? String(s.goal).trim() : String(firstNonEmptyGoal).trim()
+          });
+        }
+      }
+    } else if (amount) {
+      const amt = parseFloat(amount);
+      if (!isNaN(amt) && amt > 0) {
+        normalizedSlots.push({
+          amount: amt,
+          goal: (goal && String(goal).trim()) ? String(goal).trim() : 'Savings'
+        });
+      }
+    }
 
-    if (!targetMemberId || !amount || !goal) {
-      return NextResponse.json({ error: 'Member, goal, and amount are required.' }, { status: 400 });
+    if (!targetMemberId || normalizedSlots.length === 0) {
+      return NextResponse.json({ error: 'Member and at least one valid commitment slot amount are required.' }, { status: 400 });
     }
 
     const member = await db.user.findUnique({ where: { id: targetMemberId } });
@@ -186,8 +209,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Membership payment has not yet been confirmed.' }, { status: 403 });
     }
 
-    const startMonth = collectionMonth || 'January';
-    const startYear = parseInt(collectionYear) || new Date().getFullYear();
+    const startMonth = session.role === 'MEMBER'
+      ? 'To be allocated'
+      : (collectionMonth || 'January');
+    const startYear = session.role === 'MEMBER'
+      ? (parseInt(collectionYear) || 2027)
+      : (parseInt(collectionYear) || new Date().getFullYear());
 
     const currentYear = new Date().getFullYear();
     let status = 'ACTIVE';
@@ -214,77 +241,115 @@ export async function POST(request: Request) {
         if (num > maxScNum) maxScNum = num;
       }
     }
-    const nextScId = `SC-${String(maxScNum + 1).padStart(5, '0')}`;
 
-    const newCommitment = await db.commitment.create({ data: {
-      id: nextScId,
-      displayId: nextScId,
-      memberId: targetMemberId,
-      amount: parseFloat(amount),
-      goal,
-      collectionMonth: startMonth,
-      collectionYear: startYear,
-      endDate: endDate ? new Date(endDate) : new Date(startYear, 11, 31),
-      status,
-      memberName: member.name || ''
-    } });
+    const createdCommitments: any[] = [];
 
-    // Create related payments placeholder for the collection month
-    await db.payment.create({ data: {
-      commitmentId: newCommitment.id,
-      userId: targetMemberId,
-      amount: newCommitment.amount,
-      month: startMonth,
-      year: startYear,
-      status: 'PENDING'
-    } });
+    for (const slot of normalizedSlots) {
+      maxScNum++;
+      const nextScId = `SC-${String(maxScNum).padStart(5, '0')}`;
 
-    if (requestCollection) {
-      // Create Submitted Request entry
-      const req = await db.submittedRequest.create({ data: {
-        userId: targetMemberId,
-        commitmentId: newCommitment.id,
-        requestedMonth: startMonth,
-        requestedYear: startYear,
-        status: 'PENDING'
+      const newCommitment = await db.commitment.create({ data: {
+        id: nextScId,
+        displayId: nextScId,
+        memberId: targetMemberId,
+        amount: slot.amount,
+        goal: slot.goal,
+        collectionMonth: startMonth,
+        collectionYear: startYear,
+        endDate: endDate ? new Date(endDate) : new Date(startYear, 11, 31),
+        status,
+        memberName: member.name || ''
       } });
 
-      // Generate notifications for Admins
-      const admins = await db.user.findMany({ where: { role: 'ADMIN' } });
-      for (const admin of admins) {
-        await db.notification.create({ data: {
-          userId: admin.id,
-          message: `Collection month requested by ${member.name} for ${startMonth} ${startYear}.`,
-          type: 'COLLECTION_REQUESTED',
-          isRead: false
+      createdCommitments.push(newCommitment);
+
+      // Only create a placeholder payment if a real collection month is allocated
+      if (startMonth !== 'To be allocated') {
+        await db.payment.create({ data: {
+          commitmentId: newCommitment.id,
+          userId: targetMemberId,
+          amount: newCommitment.amount,
+          month: startMonth,
+          year: startYear,
+          status: 'PENDING'
         } });
       }
 
-      // Member personal notification
+      if (requestCollection && startMonth !== 'To be allocated') {
+        await db.submittedRequest.create({ data: {
+          userId: targetMemberId,
+          commitmentId: newCommitment.id,
+          requestedMonth: startMonth,
+          requestedYear: startYear,
+          status: 'PENDING'
+        } });
+      }
+    }
+
+    const totalMonthlyAmount = normalizedSlots.reduce((sum, s) => sum + s.amount, 0);
+    const slotCount = createdCommitments.length;
+    const slotSummaryText = slotCount > 1
+      ? `${slotCount} savings commitment slots (£${totalMonthlyAmount.toLocaleString('en-GB')}/mo total)`
+      : `£${totalMonthlyAmount.toLocaleString('en-GB')}/mo (${normalizedSlots[0].goal})`;
+
+    // In-app notification for Member
+    await db.notification.create({ data: {
+      userId: member.id,
+      message: startMonth === 'To be allocated'
+        ? `Your ${slotCount > 1 ? `${slotCount} new savings commitment slots` : 'new savings commitment'} (${slotSummaryText}) for ${startYear} ${slotCount > 1 ? 'have' : 'has'} been created. An administrator will allocate your collection month(s) shortly.`
+        : `New savings commitment of ${slotSummaryText} created for ${startMonth} ${startYear}.`,
+      type: 'COMMITMENT_CREATED',
+      isRead: false
+    } });
+
+    // In-app & Email notifications for Admins
+    const admins = await db.user.findMany({ where: { role: 'ADMIN', isActive: true } });
+    for (const admin of admins) {
       await db.notification.create({ data: {
-        userId: member.id,
-        message: `Your request for collection month ${startMonth} ${startYear} is submitted and pending approval.`,
-        type: 'COLLECTION_REQUESTED',
+        userId: admin.id,
+        message: `${member.name} created ${slotSummaryText} for ${startYear}${startMonth === 'To be allocated' ? ' — please allocate collection month(s).' : ` (${startMonth}).`}`,
+        type: startMonth === 'To be allocated' ? 'COLLECTION_REQUESTED' : 'COMMITMENT_CREATED',
         isRead: false
       } });
-    } else {
-      // Standard active notification
-      await db.notification.create({ data: {
-        userId: member.id,
-        message: `New savings commitment of £${amount} created for ${goal}.`,
-        type: 'COMMITMENT_CREATED',
-        isRead: false
-      } });
+
+      if (admin.email && admin.id !== member.id) {
+        try {
+          await sendTemplatedEmail("5", admin.email, {
+            memberName: member.name
+          });
+        } catch (emailErr) {
+          console.warn('Admin commitment email error:', emailErr);
+        }
+      }
+    }
+
+    // Email confirmation to Member (Template 6)
+    if (member.email) {
+      const host = request.headers.get('host') || 'savveysavers.com';
+      const protocol = request.headers.get('x-forwarded-proto') || 'https';
+      const loginUrl = `${protocol}://${host}/login`;
+      try {
+        await sendTemplatedEmail("6", member.email, {
+          memberName: member.name,
+          loginUrl
+        });
+      } catch (emailErr) {
+        console.warn('Member commitment email error:', emailErr);
+      }
     }
 
     // Audit log
     await db.auditLog.create({ data: {
       action: 'COMMITMENT_ADD',
-      details: `Savings commitment for ${member.name} (£${amount}/mo for ${goal}) created. Request collection: ${requestCollection}.`,
+      details: `Savings commitment (${slotSummaryText}) for ${member.name} (${startYear}) created. Collection month: ${startMonth}.`,
       userId: session.id
     } });
 
-    return NextResponse.json({ success: true, commitment: newCommitment });
+    return NextResponse.json({
+      success: true,
+      commitment: createdCommitments[0],
+      commitments: createdCommitments
+    });
 
   } catch (err: any) {
     console.error('Create commitment error:', err);

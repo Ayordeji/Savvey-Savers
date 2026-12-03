@@ -265,6 +265,16 @@ export async function sendTemplatedEmail(
       template = defaultEmailTemplates.find(t => t.id === templateId);
     }
     
+    // Ensure critical transactional templates (5, 6, 22, 23) are enabled
+    if (templateId === "5" || templateId === "6") {
+      const defaultTpl = defaultEmailTemplates.find(t => t.id === templateId);
+      if (template) {
+        template.enabled = true;
+      } else if (defaultTpl) {
+        template = { ...defaultTpl, enabled: true };
+      }
+    }
+
     // For payment confirmation email template 22, ensure enabled is true and updated body is used
     if (templateId === "22") {
       const defaultTpl22 = defaultEmailTemplates.find(t => t.id === "22");

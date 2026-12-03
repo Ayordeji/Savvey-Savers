@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { sendTemplatedEmail } from '@/lib/email';
+import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import {
+  buildFeeInvoiceHtml,
+  formatSscDocRef,
+  getBusinessProfile,
+  getPostcodeSuffix,
+} from '@/lib/sscDocuments';
 
 async function checkAdmin() {
   const cookieStore = await cookies();
@@ -102,13 +108,44 @@ export async function POST(request: Request) {
         }
       });
 
-      // Notify User via Email
-      await sendTemplatedEmail("28", user.email, {
-        name: user.name,
-        amount: totalFee.toFixed(2),
-        total_amount: totalFee.toFixed(2),
-        payment_year: parsedYear.toString()
-      });
+      // Send Membership & Administration Fee Invoice (SSC-FI)
+      if (user.email) {
+        const profile = await getBusinessProfile();
+        const now = new Date();
+        const memberDisplayId = user.displayId || user.id;
+        const docRef = formatSscDocRef('SSC-FI', parsedYear, now.getMonth() + 1, memberDisplayId);
+        const issueDateStr = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+        const dueDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+        const unitFee = profile.additionalSlotAdminFee || 10;
+        const slotQty = unitFee > 0 ? Math.round(parsedAdmin / unitFee) : 0;
+        const vatAmount = profile.vatRate > 0 ? Number(((totalFee * profile.vatRate) / 100).toFixed(2)) : 0;
+
+        const invoiceHtml = buildFeeInvoiceHtml({
+          docRef,
+          issueDate: issueDateStr,
+          memberName: user.name,
+          memberDisplayId,
+          postcodeSuffix: getPostcodeSuffix(user.postCode),
+          membershipYear: parsedYear,
+          dueDate,
+          baseFee: parsedBase,
+          additionalSlotQty: slotQty,
+          additionalSlotFeePerUnit: unitFee,
+          vatAmount,
+          profile,
+        });
+
+        await sendEmail({
+          to: user.email,
+          subject: `Membership & Administration Fee Invoice - ${parsedYear} (${docRef})`,
+          body: `Dear ${user.firstName || user.name},\n\nPlease find your Membership & Administration Fee Invoice (${docRef}) for ${parsedYear} below.`,
+          html: invoiceHtml,
+        });
+      }
 
       // Create in-app notification
       await db.notification.create({ data: {

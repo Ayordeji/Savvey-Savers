@@ -3,6 +3,80 @@ import { db } from '@/lib/db';
 import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import {
+  buildContributionReceiptHtml,
+  buildHarvestStatementHtml,
+  formatSscDocRef,
+  getPostcodeSuffix,
+} from '@/lib/sscDocuments';
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+];
+
+async function maybeSendConsolidatedContributionReceipt(member: any, month: string, year: number) {
+  if (!member?.email || !month || !year) return;
+  try {
+    const activeCommitments = await db.commitment.findMany({
+      where: {
+        memberId: member.id,
+        collectionYear: year,
+        status: { in: ['ACTIVE', 'PENDING'] },
+      },
+    });
+    if (activeCommitments.length === 0) return;
+
+    const confirmedPayments = await db.payment.findMany({
+      where: {
+        userId: member.id,
+        year,
+        status: 'CONFIRMED',
+      },
+    });
+
+    const allSlotsPaidForMonth = activeCommitments.every((cmt) =>
+      confirmedPayments.some(
+        (p) => p.commitmentId === cmt.id && p.month?.toLowerCase() === month.toLowerCase()
+      )
+    );
+
+    if (!allSlotsPaidForMonth) return;
+
+    const mIdx = MONTH_NAMES.findIndex((m) => m.toLowerCase() === month.toLowerCase());
+    const monthNum = mIdx === -1 ? new Date().getMonth() + 1 : mIdx + 1;
+    const memberDisplayId = member.displayId || member.id;
+    const docRef = formatSscDocRef('SSC-CR', year, monthNum, memberDisplayId);
+    const relatedNoticeRef = formatSscDocRef('SSC-CN', year, monthNum, memberDisplayId);
+    const todayStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    const periodStr = `${month} ${year}`;
+
+    const receiptHtml = buildContributionReceiptHtml({
+      docRef,
+      issueDate: todayStr,
+      memberName: member.name,
+      memberDisplayId,
+      postcodeSuffix: getPostcodeSuffix(member.postCode),
+      contributionPeriod: periodStr,
+      paymentReceivedOn: todayStr,
+      slots: activeCommitments.map((c) => ({
+        slotId: c.displayId || c.id,
+        amount: Number(c.amount || 0),
+      })),
+      relatedNoticeRef,
+      outstandingBalance: 0,
+    });
+
+    await sendEmail({
+      to: member.email,
+      subject: `Contribution Receipt - ${periodStr} (${docRef})`,
+      body: `Dear ${member.firstName || member.name},\n\nAll your savings contribution slots for ${periodStr} have been confirmed. Please find your Contribution Receipt (${docRef}) below.`,
+      html: receiptHtml,
+    });
+  } catch (err) {
+    console.warn('[maybeSendConsolidatedContributionReceipt] Non-blocking error:', err);
+  }
+}
 
 async function getUserSession() {
   const cookieStore = await cookies();
@@ -18,7 +92,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { action, commitmentId, paymentId, month, year, amount, memberId, receiptUrl, sendNotification, sendEmail, templateId, memberIds, commitmentIds } = await request.json();
+    const { action, commitmentId, paymentId, month, year, amount, memberId, receiptUrl, sendNotification, sendEmail, templateId, memberIds, commitmentIds, deductionAmount, deductionNote } = await request.json();
 
     // Check whether email notification is requested (defaults to true unless explicitly turned off)
     const notifyByEmail = sendEmail === true || sendEmail === 'true' || sendNotification === 'yes' || sendNotification === true || (sendEmail === undefined && sendNotification === undefined);
@@ -74,6 +148,7 @@ export async function POST(request: Request) {
               amount: String(payment.amount),
               url: `${process.env.NEXTAUTH_URL || 'https://savveysavers.com'}/dashboard/payments`
             });
+            await maybeSendConsolidatedContributionReceipt(member, payment.month, payment.year);
           } catch (emailErr) {
             console.error('[CONFIRM_PAYMENT] Failed to send email notice:', emailErr);
           }
@@ -110,6 +185,7 @@ export async function POST(request: Request) {
       const parsedYear = parseInt(String(year), 10);
       let confirmedCount = 0;
       let alreadyConfirmedCount = 0;
+      const bulkReceiptMembers = new Map<string, any>();
 
       for (const cId of targetCommitmentIds) {
         const cmt = await db.commitment.findUnique({
@@ -186,7 +262,14 @@ export async function POST(request: Request) {
               isRead: false
             }
           });
+          if (notifyByEmail) {
+            bulkReceiptMembers.set(member.id, member);
+          }
         }
+      }
+
+      for (const m of bulkReceiptMembers.values()) {
+        await maybeSendConsolidatedContributionReceipt(m, month, parsedYear);
       }
 
       await db.auditLog.create({
@@ -253,6 +336,7 @@ export async function POST(request: Request) {
               amount: String(amount),
               url: `${process.env.NEXTAUTH_URL || 'https://savveysavers.com'}/dashboard/payments`
             });
+            await maybeSendConsolidatedContributionReceipt(member, month, parseInt(year));
           } catch (emailErr) {
             console.error('[RECORD_PAST_PAYMENT] Failed to send email notice:', emailErr);
           }
@@ -328,8 +412,10 @@ export async function POST(request: Request) {
 
       const member = await db.user.findUnique({ where: { id: cmt.memberId } });
 
-      // Compute total payout amount (total target pot = monthly amount * 12)
-      const harvestAmount = (Number(cmt.amount) || 0) * 12;
+      // Compute total target payout amount (monthly amount * 12) minus any agreed deductions
+      const targetHarvestAmount = (Number(cmt.amount) || 0) * 12;
+      const parsedDeduction = Math.max(0, Number(deductionAmount) || 0);
+      const harvestAmount = Math.max(0, targetHarvestAmount - parsedDeduction);
 
       // Update commitment: record the harvest amount and harvestReleasedAt.
       // In rotating savings (Ajo), receiving the harvest does not end the commitment during the active year,
@@ -357,6 +443,33 @@ export async function POST(request: Request) {
           url: `${origin}/dashboard/commitments`
         });
 
+        // Also send official Harvest Payment Statement (SSC-HS)
+        if (member.email) {
+          const mIdx = MONTH_NAMES.findIndex((m) => m.toLowerCase() === (cmt.collectionMonth || '').toLowerCase());
+          const monthNum = mIdx === -1 ? new Date().getMonth() + 1 : mIdx + 1;
+          const memberDisplayId = member.displayId || member.id;
+          const docRef = formatSscDocRef('SSC-HS', Number(cmt.collectionYear) || new Date().getFullYear(), monthNum, cmt.displayId || cmt.id);
+          const todayStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+          const statementHtml = buildHarvestStatementHtml({
+            docRef,
+            issueDate: todayStr,
+            memberName: member.name,
+            memberDisplayId,
+            postcodeSuffix: getPostcodeSuffix(member.postCode),
+            harvestPeriod: `${cmt.collectionMonth} ${cmt.collectionYear}`,
+            paymentDate: todayStr,
+            slots: [{ slotId: cmt.displayId || cmt.id, amount: targetHarvestAmount }],
+            deductionAmount: parsedDeduction,
+            deductionNote: deductionNote || undefined,
+          });
+          await sendEmail({
+            to: member.email,
+            subject: `Harvest Payment Statement - ${cmt.collectionMonth} ${cmt.collectionYear} (${docRef})`,
+            body: `Dear ${member.firstName || member.name},\n\nPlease find your Harvest Payment Statement (${docRef}) below.`,
+            html: statementHtml,
+          });
+        }
+
         // Member Notification
         await db.notification.create({ data: {
           userId: member.id,
@@ -376,7 +489,7 @@ export async function POST(request: Request) {
 
       await db.auditLog.create({ data: {
         action: 'HARVEST_RELEASE',
-        details: `Released payout harvest of £${harvestAmount} for commitment ${commitmentId}.`,
+        details: `Released payout harvest of £${harvestAmount} (Target: £${targetHarvestAmount}${parsedDeduction > 0 ? `, Deductions: £${parsedDeduction}${deductionNote ? ` - ${deductionNote}` : ''}` : ''}) for commitment ${commitmentId}.`,
         userId: session.id
       } });
 

@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     const passwordHash = await bcrypt.hash(password, 10);
     const uid = user.id;
 
-    const updatedData = {
+    const updatedData: any = {
       isActive: true,
       invitationId: null,
       invitationExpiresAt: null,
@@ -107,6 +107,15 @@ export async function POST(request: Request) {
       country: 'UNITED KINGDOM',
       termsAccepted: (termsAccepted === true) ? true : Boolean(user.termsAccepted),
     };
+
+    if (Array.isArray(securityQuestions) && securityQuestions.length > 0) {
+      updatedData.securityQuestions = securityQuestions
+        .filter((sq: any) => sq?.question && sq?.answer)
+        .map((sq: any) => ({
+          question: String(sq.question).trim(),
+          answer: String(sq.answer).trim()
+        }));
+    }
 
     // Activate the user
     await db.user.update({

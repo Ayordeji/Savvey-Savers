@@ -40,6 +40,7 @@ model User {
   nextOfKinEmail           String?
   nextOfKinAddress         String?
   dateOfBirth              String?
+  securityQuestions        Json?
   auditLogs                AuditLog[]
   commitments              Commitment[]
   membershipFeeRecords     MembershipFeeRecord[]

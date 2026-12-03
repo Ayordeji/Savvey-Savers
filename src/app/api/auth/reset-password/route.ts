@@ -1,6 +1,142 @@
 import { NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
 import { sendTemplatedEmail } from '@/lib/email';
+
+const DEFAULT_SECURITY_QUESTIONS = [
+  'What is the name of your favourite primary school teacher?',
+  'What was the name of your first pet?',
+  'In what city were you born?',
+  'What is your mother’s maiden name?',
+  'What was the make of your first car?',
+];
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const token = searchParams.get('token');
+
+    if (!token) {
+      return NextResponse.json({ valid: false, error: 'Missing reset token.' }, { status: 400 });
+    }
+
+    const user = await db.user.findFirst({
+      where: { invitationId: token }
+    });
+
+    if (!user) {
+      return NextResponse.json({ valid: false, error: 'This password reset link is invalid or has already been used.' }, { status: 400 });
+    }
+
+    if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
+      return NextResponse.json({ valid: false, error: 'This password reset link has expired. Please request a new one.' }, { status: 400 });
+    }
+
+    const savedQuestions = Array.isArray((user as any).securityQuestions)
+      ? ((user as any).securityQuestions as Array<{ question: string; answer: string }>).filter(sq => sq?.question && sq?.answer)
+      : [];
+
+    const settingsSq = (await db.setting.findUnique({ where: { key: 'securityQuestions' } }))?.value;
+    const availableQuestions = Array.isArray(settingsSq) && settingsSq.length > 0
+      ? settingsSq.map(String)
+      : DEFAULT_SECURITY_QUESTIONS;
+
+    return NextResponse.json({
+      valid: true,
+      email: user.email,
+      hasSecurityQuestions: savedQuestions.length > 0,
+      questions: savedQuestions.map(sq => sq.question),
+      availableQuestions
+    });
+  } catch (err: any) {
+    console.error('Verify reset token error:', err);
+    return NextResponse.json({ valid: false, error: 'Failed to verify reset link.' }, { status: 500 });
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const { token, password, securityAnswers, newSecurityQuestions } = await request.json();
+
+    if (!token || !password) {
+      return NextResponse.json({ error: 'Reset token and new password are required.' }, { status: 400 });
+    }
+
+    if (password.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters long.' }, { status: 400 });
+    }
+
+    const user = await db.user.findFirst({
+      where: { invitationId: token }
+    });
+
+    if (!user) {
+      return NextResponse.json({ error: 'This password reset link is invalid or has already been used.' }, { status: 400 });
+    }
+
+    if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
+      return NextResponse.json({ error: 'This password reset link has expired. Please request a new one.' }, { status: 400 });
+    }
+
+    const savedQuestions = Array.isArray((user as any).securityQuestions)
+      ? ((user as any).securityQuestions as Array<{ question: string; answer: string }>).filter(sq => sq?.question && sq?.answer)
+      : [];
+
+    const updateData: any = {
+      passwordHash: await bcrypt.hash(password, 10),
+      invitationId: null,
+      invitationExpiresAt: null,
+      isActive: true
+    };
+
+    if (savedQuestions.length > 0) {
+      // Verify all saved security questions
+      if (!securityAnswers || typeof securityAnswers !== 'object') {
+        return NextResponse.json({ error: 'Please answer your security questions to reset your password.' }, { status: 400 });
+      }
+      for (const sq of savedQuestions) {
+        const provided = String(securityAnswers[sq.question] || '').trim().toLowerCase();
+        const expected = String(sq.answer || '').trim().toLowerCase();
+        if (!provided || provided !== expected) {
+          return NextResponse.json({ error: 'One or more security question answers do not match our records.' }, { status: 400 });
+        }
+      }
+    } else {
+      // Legacy account without saved security questions — require setting 2 questions now
+      if (!Array.isArray(newSecurityQuestions) || newSecurityQuestions.length < 2) {
+        return NextResponse.json({ error: 'Please select and answer two security questions.' }, { status: 400 });
+      }
+      const cleaned = newSecurityQuestions
+        .filter((sq: any) => sq?.question && String(sq.answer || '').trim())
+        .map((sq: any) => ({
+          question: String(sq.question).trim(),
+          answer: String(sq.answer).trim()
+        }));
+      if (cleaned.length < 2) {
+        return NextResponse.json({ error: 'Please provide answers for both security questions.' }, { status: 400 });
+      }
+      updateData.securityQuestions = cleaned;
+    }
+
+    await db.user.update({
+      where: { id: user.id },
+      data: updateData
+    });
+
+    await db.auditLog.create({
+      data: {
+        action: 'USER_PASSWORD_RESET',
+        details: `User ${user.email} completed password reset with security question verification.`,
+        userId: user.id
+      }
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    console.error('Complete password reset error:', err);
+    return NextResponse.json({ error: 'Failed to reset password.' }, { status: 500 });
+  }
+}
 
 
 export async function POST(request: Request) {

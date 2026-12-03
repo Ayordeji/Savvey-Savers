@@ -85,7 +85,12 @@ function CommitmentsContent() {
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
 
   // Modal states
-  const [activeModal, setActiveModal] = useState<'NONE' | 'ADD' | 'EDIT' | 'REMINDER' | 'PAST_PAYMENT' | 'VIEW_COMMITMENT' | 'BULK_CONFIRM'>('NONE');
+  const [activeModal, setActiveModal] = useState<'NONE' | 'ADD' | 'EDIT' | 'REMINDER' | 'PAST_PAYMENT' | 'VIEW_COMMITMENT' | 'BULK_CONFIRM' | 'HARVEST_RELEASE'>('NONE');
+  const [harvestTargetCmt, setHarvestTargetCmt] = useState<Commitment | null>(null);
+  const [harvestHasDeductions, setHarvestHasDeductions] = useState(false);
+  const [harvestDeductionAmount, setHarvestDeductionAmount] = useState('');
+  const [harvestDeductionNote, setHarvestDeductionNote] = useState('');
+  const [harvestSubmitting, setHarvestSubmitting] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedCmt, setSelectedCmt] = useState<Commitment | null>(null);
   const cmtDrawerRef = useRef<HTMLDivElement>(null);
@@ -123,6 +128,7 @@ function CommitmentsContent() {
   const [formSaverId, setFormSaverId] = useState('');
   const [formAmount, setFormAmount] = useState('');
   const [formGoal, setFormGoal] = useState('');
+  const [formSlots, setFormSlots] = useState<Array<{ amount: string; goal: string }>>([{ amount: '100', goal: '' }]);
   const [formMonth, setFormMonth] = useState('January');
   const [formYear, setFormYear] = useState('2027');
   const [formStatus, setFormStatus] = useState<'ACTIVE' | 'PENDING' | 'COMPLETED' | 'CANCELLED' | 'NOT_YET_STARTED'>('ACTIVE');
@@ -233,10 +239,13 @@ function CommitmentsContent() {
 
   const handleOpenAddModal = () => {
     setErrorMsg('');
+    const defaultAmt = amounts[0]?.amount.toString() || '100';
+    const defaultGoal = goals[0]?.name || 'Savings';
     setFormSaverId(users[0]?.id || '');
-    setFormAmount(amounts[0]?.amount.toString() || '100');
-    setFormGoal(goals[0]?.name || 'Savings');
-    setFormMonth('January');
+    setFormAmount(defaultAmt);
+    setFormGoal(defaultGoal);
+    setFormSlots([{ amount: defaultAmt, goal: defaultGoal }]);
+    setFormMonth(currentUser?.role === 'MEMBER' ? 'To be allocated' : 'January');
     setFormYear(currentUser?.role === 'ADMIN' ? '2026' : '2027');
     setActiveModal('ADD');
   };
@@ -377,10 +386,14 @@ function CommitmentsContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           memberId: currentUser?.role === 'ADMIN' ? formSaverId : undefined,
-          amount: formAmount,
-          goal: formGoal,
-          collectionMonth: formMonth,
-          collectionYear: formYear,
+          slots: formSlots.map((s) => ({
+            amount: s.amount,
+            goal: s.goal || formSlots[0]?.goal || goals[0]?.name || 'Savings'
+          })),
+          amount: formSlots[0]?.amount || formAmount,
+          goal: formSlots[0]?.goal || formGoal,
+          collectionMonth: currentUser?.role === 'MEMBER' ? 'To be allocated' : formMonth,
+          collectionYear: currentUser?.role === 'MEMBER' ? '2027' : formYear,
           requestCollection
         }),
       });
@@ -558,42 +571,67 @@ function CommitmentsContent() {
     }
   };
 
-  const handleReleaseHarvest = async (cmtId: string) => {
+  const handleReleaseHarvest = (cmtId: string) => {
     setOpenDropdownId(null);
-    if (!(await dialog.confirm('Release Harvest Payout', 'Are you sure you want to release the harvest payout? This will record the harvest payout as released and notify the member.'))) return;
+    const cmt = commitments.find((c) => c.id === cmtId) || selectedCmt;
+    if (!cmt) return;
+    setHarvestTargetCmt(cmt);
+    setHarvestHasDeductions(false);
+    setHarvestDeductionAmount('');
+    setHarvestDeductionNote('');
+    setErrorMsg('');
+    setActiveModal('HARVEST_RELEASE');
+  };
 
+  const handleConfirmHarvestRelease = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!harvestTargetCmt) return;
+    setErrorMsg('');
+
+    const targetTotal = (Number(harvestTargetCmt.amount) || 0) * 12;
+    const deduction = harvestHasDeductions ? Math.max(0, parseFloat(harvestDeductionAmount) || 0) : 0;
+    if (harvestHasDeductions && deduction > targetTotal) {
+      setErrorMsg('Deduction amount cannot exceed the target harvest total.');
+      return;
+    }
+
+    setHarvestSubmitting(true);
     try {
       const res = await fetch('/api/admin/commitments/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'RELEASE_HARVEST',
-          commitmentId: cmtId
+          commitmentId: harvestTargetCmt.id,
+          deductionAmount: deduction,
+          deductionNote: harvestHasDeductions ? harvestDeductionNote.trim() : ''
         })
       });
 
       if (res.ok) {
-        // Refresh commitments
         const res2 = await fetch('/api/admin/commitments');
         if (res2.ok) {
           const freshList = await res2.json();
           setCommitments(freshList);
-          if (selectedCmt) {
-            const freshSelected = freshList.find((c: any) => c.id === cmtId);
+          if (selectedCmt && selectedCmt.id === harvestTargetCmt.id) {
+            const freshSelected = freshList.find((c: any) => c.id === harvestTargetCmt.id);
             if (freshSelected) {
               setSelectedCmt(freshSelected);
             }
           }
         }
+        setActiveModal('NONE');
         router.refresh();
-        await dialog.alert('Success', 'Harvest payout released and member notified.');
+        await dialog.alert('Success', 'Harvest payout released, statement recorded, and member notified.');
       } else {
         const data = await res.json();
-        await dialog.alert('Cannot Release Harvest', data.error || 'Failed to release harvest payout.');
+        setErrorMsg(data.error || 'Failed to release harvest payout.');
       }
     } catch (err) {
       console.error('Error releasing harvest:', err);
-      await dialog.alert('Error', 'A network error occurred while releasing harvest.');
+      setErrorMsg('A network error occurred while releasing harvest.');
+    } finally {
+      setHarvestSubmitting(false);
     }
   };
 
@@ -1165,7 +1203,7 @@ function CommitmentsContent() {
             }}
           >
             <Plus size={16} />
-            <span>{currentUser?.role === 'MEMBER' ? 'Request Savings Goal' : 'New Savings Commitment'}</span>
+            <span>{currentUser?.role === 'MEMBER' ? 'Create New Savings Commitment' : 'New Savings Commitment'}</span>
             <ChevronDown size={14} style={{ opacity: 0.8 }} />
           </button>
         </div>
@@ -2326,12 +2364,9 @@ function CommitmentsContent() {
             <button onClick={() => setActiveModal('NONE')} style={{ position: 'absolute', right: '20px', top: '20px', color: 'var(--text-muted)' }}>
               <X size={20} />
             </button>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '6px', fontFamily: 'var(--font-family-title)' }}>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '18px', fontFamily: 'var(--font-family-title)' }}>
               New Savings Commitment
             </h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '20px' }}>
-              Create a rotating savings cycle agreement with targets and collection dates.
-            </p>
 
             {errorMsg && (
               <div style={{ backgroundColor: 'var(--status-error-bg)', color: 'var(--status-error)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '10px', borderRadius: '6px', fontSize: '0.85rem', marginBottom: '16px' }}>
@@ -2340,7 +2375,7 @@ function CommitmentsContent() {
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {currentUser?.role === 'ADMIN' ? (
+              {currentUser?.role === 'ADMIN' && (
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Savers (Registered Member)</label>
                   <select value={formSaverId} onChange={(e) => setFormSaverId(e.target.value)} className="form-select">
@@ -2350,39 +2385,125 @@ function CommitmentsContent() {
                     ))}
                   </select>
                 </div>
-              ) : (
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label">Saver</label>
-                  <input type="text" disabled value="Your Profile" className="form-input" style={{ opacity: 0.7 }} />
-                </div>
               )}
 
-              <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label">Savings Commitment Amount (£)</label>
-                <select value={formAmount} onChange={(e) => setFormAmount(e.target.value)} className="form-select">
-                  {amounts.map((a) => (
-                    <option key={a.amount} value={a.amount}>£{a.amount}</option>
-                  ))}
-                </select>
-              </div>
+              {/* Multi-Slot Configuration (Up to 4 slots) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label" style={{ margin: 0 }}>
+                    Commitment Slots ({formSlots.length} of 4)
+                  </label>
+                  {formSlots.length < 4 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defaultAmt = amounts[0]?.amount.toString() || '100';
+                        setFormSlots((prev) => [...prev, { amount: defaultAmt, goal: '' }]);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#0E4F45',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '2px 4px'
+                      }}
+                    >
+                      <Plus size={14} /> Add Slot
+                    </button>
+                  )}
+                </div>
 
-              <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label">Savings Commitment Goal</label>
-                <select value={formGoal} onChange={(e) => setFormGoal(e.target.value)} className="form-select">
-                  {goals.map((g) => (
-                    <option key={g.name} value={g.name}>{g.name}</option>
-                  ))}
-                </select>
+                {formSlots.map((slot, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      backgroundColor: '#FAF9F6',
+                      border: '1px solid #ECE8E2',
+                      borderRadius: '10px',
+                      padding: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0E4F45', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                        Slot {idx + 1}
+                      </span>
+                      {formSlots.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormSlots((prev) => prev.filter((_, i) => i !== idx))}
+                          style={{ background: 'none', border: 'none', color: '#DC2626', fontSize: '0.72rem', fontWeight: 600, cursor: 'pointer', padding: '0 4px' }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#4B5563', marginBottom: '4px' }}>
+                          Amount (£)
+                        </label>
+                        <select
+                          value={slot.amount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, amount: val } : s)));
+                          }}
+                          className="form-select"
+                        >
+                          {amounts.map((a) => (
+                            <option key={a.amount} value={a.amount}>£{a.amount}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#4B5563', marginBottom: '4px' }}>
+                          Savings Goal {idx > 0 ? '(Optional)' : ''}
+                        </label>
+                        <select
+                          value={slot.goal}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormSlots((prev) => prev.map((s, i) => (i === idx ? { ...s, goal: val } : s)));
+                          }}
+                          className="form-select"
+                        >
+                          {idx > 0 && <option value="">Same as Slot 1</option>}
+                          {goals.map((g) => (
+                            <option key={g.name} value={g.name}>{g.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Collection Month</label>
-                  <select value={formMonth} onChange={(e) => setFormMonth(e.target.value)} className="form-select">
-                    {months.map((m) => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </select>
+                  {currentUser?.role === 'ADMIN' ? (
+                    <select value={formMonth} onChange={(e) => setFormMonth(e.target.value)} className="form-select">
+                      {months.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      disabled
+                      value="To be allocated"
+                      className="form-input"
+                      style={{ backgroundColor: '#F3F4F6', color: '#6B7280', cursor: 'not-allowed' }}
+                    />
+                  )}
                 </div>
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Collection Year</label>
@@ -2904,6 +3025,142 @@ function CommitmentsContent() {
                   style={{ flex: 1, backgroundColor: '#2E5A44', borderColor: '#2E5A44' }}
                 >
                   {bulkConfirmSubmitting ? 'Confirming...' : `Confirm ${selectedIds.length} Payment${selectedIds.length > 1 ? 's' : ''}`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* --- COMPLETE HARVEST PAYOUT MODAL (WITH DEDUCTIONS) --- */}
+      {activeModal === 'HARVEST_RELEASE' && harvestTargetCmt && (
+        <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setActiveModal('NONE'); }}>
+          <div className="modal-content" style={{ maxWidth: '460px' }}>
+            <button onClick={() => setActiveModal('NONE')} style={{ position: 'absolute', right: '20px', top: '20px', color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
+              <X size={20} />
+            </button>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '6px', fontFamily: 'var(--font-family-title)' }}>
+              Complete Harvest Payout
+            </h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', marginBottom: '16px' }}>
+              Release harvest for <strong>{harvestTargetCmt.memberName}</strong> ({harvestTargetCmt.displayId || harvestTargetCmt.id} &bull; {harvestTargetCmt.collectionMonth} {harvestTargetCmt.collectionYear}).
+            </p>
+
+            {errorMsg && (
+              <div style={{ backgroundColor: 'var(--status-error-bg)', color: 'var(--status-error)', border: '1px solid rgba(239, 68, 68, 0.2)', padding: '10px', borderRadius: '6px', fontSize: '0.84rem', marginBottom: '14px' }}>
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmHarvestRelease} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {(() => {
+                const targetTotal = (Number(harvestTargetCmt.amount) || 0) * 12;
+                const deductionVal = harvestHasDeductions ? Math.max(0, parseFloat(harvestDeductionAmount) || 0) : 0;
+                const netPayout = Math.max(0, targetTotal - deductionVal);
+                return (
+                  <>
+                    <div style={{ backgroundColor: '#FAF9F6', border: '1px solid #ECE8E2', borderRadius: '10px', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.84rem', color: '#4B5563', fontWeight: 600 }}>Target Harvest Total</span>
+                      <strong style={{ fontSize: '1.05rem', color: '#111827' }}>£{targetTotal.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>
+                        Are any deductions being made from this harvest?
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setHarvestHasDeductions(false)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            border: !harvestHasDeductions ? '2px solid #0E4F45' : '1px solid #D1D5DB',
+                            backgroundColor: !harvestHasDeductions ? '#EAF5EE' : '#FFFFFF',
+                            color: !harvestHasDeductions ? '#0E4F45' : '#374151',
+                            fontWeight: 600,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          No Deductions
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHarvestHasDeductions(true)}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            border: harvestHasDeductions ? '2px solid #D97706' : '1px solid #D1D5DB',
+                            backgroundColor: harvestHasDeductions ? '#FFFBEB' : '#FFFFFF',
+                            color: harvestHasDeductions ? '#92400E' : '#374151',
+                            fontWeight: 600,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          Yes, Add Deduction
+                        </button>
+                      </div>
+                    </div>
+
+                    {harvestHasDeductions && (
+                      <div style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#92400E', marginBottom: '4px' }}>
+                            Deduction Amount (£) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max={targetTotal}
+                            required
+                            value={harvestDeductionAmount}
+                            onChange={(e) => setHarvestDeductionAmount(e.target.value)}
+                            placeholder="e.g. 250.00"
+                            className="form-input"
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#92400E', marginBottom: '4px' }}>
+                            Reason / Note (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={harvestDeductionNote}
+                            onChange={(e) => setHarvestDeductionNote(e.target.value)}
+                            placeholder="e.g. Late payment fee / outstanding balance"
+                            className="form-input"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div style={{ backgroundColor: '#EAF5EE', border: '1px solid #BBF7D0', borderRadius: '10px', padding: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.88rem', color: '#0E4F45', fontWeight: 700 }}>Net Harvest Paid</span>
+                      <strong style={{ fontSize: '1.25rem', color: '#0E4F45' }}>£{netPayout.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    </div>
+                  </>
+                );
+              })()}
+
+              <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setActiveModal('NONE')}
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={harvestSubmitting}
+                  className="btn btn-primary"
+                  style={{ flex: 1, backgroundColor: '#0E4F45', borderColor: '#0E4F45' }}
+                >
+                  {harvestSubmitting ? 'Releasing...' : 'Confirm & Release Payout'}
                 </button>
               </div>
             </form>

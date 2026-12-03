@@ -61,6 +61,20 @@ export async function GET() {
     emailOnReminder: true
   };
 
+  const businessProfile = (await db.setting.findUnique({ where: { key: 'businessProfile' } }))?.value || {
+    legalName: 'Savvey Savers Network Limited',
+    tradingName: 'Savvey Savers Collective',
+    address: '',
+    contactEmail: 'admin@savveysavers.com',
+    bankAccountName: 'Savvey Savers Network Limited',
+    sortCode: '',
+    accountNumber: '',
+    vatNumber: '',
+    vatRate: 0,
+    baseMembershipFee: 35.99,
+    additionalSlotAdminFee: 10
+  };
+
   const dbEmailTemplates = (await db.setting.findUnique({ where: { key: 'emailTemplates' } }))?.value || [];
   const existingIds = new Set((dbEmailTemplates as any[]).map((t: any) => t.id));
   const emailTemplates = [
@@ -76,6 +90,7 @@ export async function GET() {
     securityQuestions,
     collectionMonthsMap,
     notificationSettings,
+    businessProfile,
     emailTemplates
   });
 }
