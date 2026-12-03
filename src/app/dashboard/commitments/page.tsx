@@ -2377,7 +2377,6 @@ function CommitmentsContent() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {currentUser?.role === 'ADMIN' && (
                 <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label">Savers (Registered Member)</label>
                   <select value={formSaverId} onChange={(e) => setFormSaverId(e.target.value)} className="form-select">
                     <option value="">Select a member...</option>
                     {users.map((u) => (

@@ -386,7 +386,7 @@ export default function ManageUsersPage() {
   const handleOpenEditModal = (user: User) => {
     setErrorMsg('');
     setSelectedUser(user);
-    
+
     // Split name safely if firstName/lastName aren't populated yet
     const splitFirstName = user.firstName || user.name.split(' ')[0] || '';
     const splitLastName = user.lastName || user.name.split(' ').slice(1).join(' ') || '';
@@ -1172,7 +1172,7 @@ export default function ManageUsersPage() {
 
   const filteredUsers = users.filter((u) => {
     const q = searchQuery.toLowerCase().trim();
-    
+
     // Status matching
     let matchesStatus = true;
     if (userStatusFilter === 'INACTIVE' || userStatusFilter === 'INVITED' || userStatusFilter === 'PENDING') {
@@ -1187,7 +1187,7 @@ export default function ManageUsersPage() {
       // Default ('' or 'ACTIVE'): Exclude inactive members by default
       matchesStatus = u.isActive;
     }
-    
+
     if (!matchesStatus) return false;
 
     // Role / Membership matching
@@ -1203,7 +1203,7 @@ export default function ManageUsersPage() {
         return false;
       }
     }
-    
+
     if (!q) return true;
     return (
       u.name.toLowerCase().includes(q) ||
@@ -1217,7 +1217,7 @@ export default function ManageUsersPage() {
   const sortedUsers = [...filteredUsers].sort((a, b) => {
     if (!sortConfig) return 0;
     const { key, direction } = sortConfig;
-    
+
     let aVal: any = a[key as keyof User];
     let bVal: any = b[key as keyof User];
 
@@ -1225,13 +1225,13 @@ export default function ManageUsersPage() {
       aVal = a.displayId || a.invitationId || a.id || '';
       bVal = b.displayId || b.invitationId || b.id || '';
     }
-    
+
     if (typeof aVal === 'string' && typeof bVal === 'string') {
-      return direction === 'asc' 
+      return direction === 'asc'
         ? aVal.localeCompare(bVal, undefined, { numeric: true, sensitivity: 'base' })
         : bVal.localeCompare(aVal, undefined, { numeric: true, sensitivity: 'base' });
     }
-    
+
     if (aVal < bVal) return direction === 'asc' ? -1 : 1;
     if (aVal > bVal) return direction === 'asc' ? 1 : -1;
     return 0;
@@ -1281,7 +1281,7 @@ export default function ManageUsersPage() {
             Manage members, memberships and account status.
           </p>
         </div>
-        
+
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
           <button
             onClick={() => {
@@ -1645,11 +1645,11 @@ export default function ManageUsersPage() {
                 fontSize: '0.82rem'
               }}
             >
-            <Trash2 size={14} />
-            <span>Delete Selected ({selectedUserIds.length})</span>
-          </button>
-        </div>
-      )}
+              <Trash2 size={14} />
+              <span>Delete Selected ({selectedUserIds.length})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Container with Members Table + Slide-Out Member Profile Drawer */}
@@ -1979,8 +1979,8 @@ export default function ManageUsersPage() {
                                     </button>
                                     {!isSuper && u.id !== currentUser?.id && (
                                       u.isActive ? (
-                                        <button 
-                                          onClick={() => { setOpenDropdownId(null); handleToggleActive(u, false); }} 
+                                        <button
+                                          onClick={() => { setOpenDropdownId(null); handleToggleActive(u, false); }}
                                           className={styles.dropdownItem}
                                           style={{ color: '#D97706' }}
                                         >
@@ -1988,8 +1988,8 @@ export default function ManageUsersPage() {
                                           <span>Mark as Inactive</span>
                                         </button>
                                       ) : (
-                                        <button 
-                                          onClick={() => { setOpenDropdownId(null); handleToggleActive(u, true); }} 
+                                        <button
+                                          onClick={() => { setOpenDropdownId(null); handleToggleActive(u, true); }}
                                           className={styles.dropdownItem}
                                           style={{ color: '#16A34A' }}
                                         >
@@ -3501,8 +3501,8 @@ export default function ManageUsersPage() {
               const datePaidStr = latestRecord?.paidAt
                 ? new Date(latestRecord.paidAt).toLocaleDateString('en-GB')
                 : (selectedUser.membershipFeeConfirmedAt
-                    ? new Date(selectedUser.membershipFeeConfirmedAt).toLocaleDateString('en-GB')
-                    : (selectedUser.membershipFeeConfirmed ? new Date(selectedUser.createdAt || Date.now()).toLocaleDateString('en-GB') : 'N/A'));
+                  ? new Date(selectedUser.membershipFeeConfirmedAt).toLocaleDateString('en-GB')
+                  : (selectedUser.membershipFeeConfirmed ? new Date(selectedUser.createdAt || Date.now()).toLocaleDateString('en-GB') : 'N/A'));
 
               return (
                 <div style={{ backgroundColor: '#FAF9F6', border: '1px solid #ECE8E2', borderRadius: '12px', padding: '16px', marginBottom: '20px' }}>

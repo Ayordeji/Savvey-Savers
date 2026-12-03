@@ -47,6 +47,8 @@ function SettingsContent() {
     baseMembershipFee: 35.99,
     additionalSlotAdminFee: 10
   });
+  const [testDocEmail, setTestDocEmail] = useState('');
+  const [sendingTestDoc, setSendingTestDoc] = useState<string | null>(null);
 
   // Migration Panel State
   const [migrationMode, setMigrationMode] = useState<'CSV' | 'JSON'>('CSV');
@@ -222,6 +224,9 @@ function SettingsContent() {
         }
         if (data.businessProfile) {
           setBusinessProfile((prev) => ({ ...prev, ...data.businessProfile }));
+          if (!testDocEmail && data.businessProfile.contactEmail) {
+            setTestDocEmail(data.businessProfile.contactEmail);
+          }
         }
       }
     } catch (err) {
@@ -1788,6 +1793,71 @@ function SettingsContent() {
                   <Save size={16} />
                   <span>{saving ? 'Saving...' : 'Save Business Profile'}</span>
                 </button>
+              </div>
+
+              {/* Test Automated Document Emails */}
+              <div style={{ borderTop: '1px solid #ECE8E2', paddingTop: '20px', marginTop: '4px' }}>
+                <h4 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#0E4F45', margin: '0 0 6px 0' }}>
+                  Test Automated Document Emails
+                </h4>
+                <p style={{ fontSize: '0.8rem', color: '#6B7280', margin: '0 0 12px 0' }}>
+                  Send a sample copy of each automated document to verify your Business Profile details and email formatting.
+                </p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '12px' }}>
+                  <input
+                    type="email"
+                    value={testDocEmail}
+                    onChange={(e) => setTestDocEmail(e.target.value)}
+                    placeholder="Enter test recipient email (e.g. admin@savveysavers.com)"
+                    style={{ flex: '1 1 260px', padding: '9px 12px', borderRadius: '8px', border: '1px solid #D1D5DB', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                  {[
+                    { code: 'CN', label: 'Contribution Notice (SSC-CN)' },
+                    { code: 'CR', label: 'Contribution Receipt (SSC-CR)' },
+                    { code: 'FI', label: 'Fee Invoice (SSC-FI)' },
+                    { code: 'HS', label: 'Harvest Statement (SSC-HS)' },
+                  ].map((item) => (
+                    <button
+                      key={item.code}
+                      type="button"
+                      disabled={sendingTestDoc !== null}
+                      onClick={async () => {
+                        setSendingTestDoc(item.code);
+                        try {
+                          const res = await fetch('/api/admin/settings/test-document-email', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ docType: item.code, toEmail: testDocEmail })
+                          });
+                          const data = await res.json();
+                          if (res.ok) {
+                            await dialog.alert('Test Email Sent', `Sent sample ${item.label} to ${data.sentTo}.`);
+                          } else {
+                            await dialog.alert('Error', data.error || 'Failed to send test email.');
+                          }
+                        } catch {
+                          await dialog.alert('Error', 'Network error while sending test email.');
+                        } finally {
+                          setSendingTestDoc(null);
+                        }
+                      }}
+                      style={{
+                        backgroundColor: '#FAF9F6',
+                        color: '#0E4F45',
+                        border: '1px solid #D5E5DB',
+                        borderRadius: '8px',
+                        padding: '8px 14px',
+                        fontWeight: 600,
+                        fontSize: '0.8rem',
+                        cursor: sendingTestDoc !== null ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {sendingTestDoc === item.code ? 'Sending...' : `Send Test ${item.label}`}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
