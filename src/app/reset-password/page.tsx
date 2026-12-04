@@ -12,9 +12,11 @@ function ResetPasswordContent() {
 
   const [verifying, setVerifying] = useState(true);
   const [tokenError, setTokenError] = useState('');
-  const [hasSecurityQuestions, setHasSecurityQuestions] = useState(false);
+  const [hasSecurityQuestions, setHasSecurityQuestions] = useState(true);
   const [savedQuestions, setSavedQuestions] = useState<string[]>([]);
+  const [availableQuestions, setAvailableQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [selectedQuestions, setSelectedQuestions] = useState<string[]>([]);
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -40,6 +42,7 @@ function ResetPasswordContent() {
         } else {
           setHasSecurityQuestions(Boolean(data.hasSecurityQuestions));
           setSavedQuestions(data.questions || []);
+          setAvailableQuestions(data.availableQuestions || []);
         }
       })
       .catch(() => {
@@ -54,6 +57,14 @@ function ResetPasswordContent() {
   const ruleNumber = /[0-9]/.test(password);
   const passwordsMatch = password.length > 0 && password === confirmPassword;
 
+  const toggleQuestion = (q: string) => {
+    setSelectedQuestions((prev) => {
+      if (prev.includes(q)) return prev.filter((item) => item !== q);
+      if (prev.length >= 2) return [prev[1], q];
+      return [...prev, q];
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) {
@@ -61,10 +72,20 @@ function ResetPasswordContent() {
       return;
     }
 
-    if (hasSecurityQuestions && savedQuestions.length > 0) {
+    if (hasSecurityQuestions) {
       const missing = savedQuestions.some((q) => !answers[q] || !answers[q].trim());
       if (missing) {
         setError('Please answer all your security questions.');
+        return;
+      }
+    } else {
+      if (selectedQuestions.length < 2) {
+        setError('Please select and answer two security questions.');
+        return;
+      }
+      const missing = selectedQuestions.some((q) => !answers[q] || !answers[q].trim());
+      if (missing) {
+        setError('Please provide an answer for both selected security questions.');
         return;
       }
     }
@@ -89,7 +110,10 @@ function ResetPasswordContent() {
         body: JSON.stringify({
           token,
           password,
-          securityAnswers: hasSecurityQuestions ? answers : undefined
+          securityAnswers: hasSecurityQuestions ? answers : undefined,
+          newSecurityQuestions: !hasSecurityQuestions
+            ? selectedQuestions.map((q) => ({ question: q, answer: answers[q].trim() }))
+            : undefined
         })
       });
 
@@ -188,7 +212,7 @@ function ResetPasswordContent() {
           <p style={{ color: '#64748b', fontSize: '0.95rem' }}>
             {hasSecurityQuestions
               ? 'Answer your onboarding security questions and create a new password.'
-              : 'Create a new password for your account.'}
+              : 'Your account has no security questions saved yet. Please select and answer 2 questions for future resets.'}
           </p>
         </div>
 
@@ -199,15 +223,15 @@ function ResetPasswordContent() {
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Security Questions Verification (only shown when user has saved onboarding questions) */}
-          {hasSecurityQuestions && savedQuestions.length > 0 && (
-            <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.9rem', color: '#0E4F45' }}>
-                <ShieldCheck size={18} />
-                <span>Security Verification</span>
-              </div>
+          {/* Mandatory Security Questions Section */}
+          <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.9rem', color: '#0E4F45' }}>
+              <ShieldCheck size={18} />
+              <span>{hasSecurityQuestions ? 'Security Verification' : 'Set Security Questions (Select 2)'}</span>
+            </div>
 
-              {savedQuestions.map((q) => (
+            {hasSecurityQuestions ? (
+              savedQuestions.map((q) => (
                 <div key={q}>
                   <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
                     {q}
@@ -221,9 +245,38 @@ function ResetPasswordContent() {
                     style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' }}
                   />
                 </div>
-              ))}
-            </div>
-          )}
+              ))
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {availableQuestions.map((q) => {
+                  const checked = selectedQuestions.includes(q);
+                  return (
+                    <div key={q} style={{ border: checked ? '1px solid #0E4F45' : '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', backgroundColor: '#ffffff' }}>
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 600, color: '#334155' }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleQuestion(q)}
+                          style={{ marginTop: '3px', accentColor: '#0E4F45' }}
+                        />
+                        <span>{q}</span>
+                      </label>
+                      {checked && (
+                        <input
+                          type="text"
+                          required
+                          value={answers[q] || ''}
+                          onChange={(e) => setAnswers((prev) => ({ ...prev, [q]: e.target.value }))}
+                          placeholder="Your answer..."
+                          style={{ width: '100%', marginTop: '8px', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.86rem', outline: 'none', boxSizing: 'border-box' }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div className="form-group">
             <label className="form-label" style={{ fontWeight: 600, color: '#334155', fontSize: '0.9rem', marginBottom: '6px', display: 'block' }}>New Password</label>
