@@ -90,7 +90,7 @@ export async function PUT(request: Request) {
     };
 
     if (savedQuestions.length > 0) {
-      // Verify all saved security questions
+      // Verify all saved security questions from onboarding
       if (!securityAnswers || typeof securityAnswers !== 'object') {
         return NextResponse.json({ error: 'Please answer your security questions to reset your password.' }, { status: 400 });
       }
@@ -101,21 +101,6 @@ export async function PUT(request: Request) {
           return NextResponse.json({ error: 'One or more security question answers do not match our records.' }, { status: 400 });
         }
       }
-    } else {
-      // Legacy account without saved security questions — require setting 2 questions now
-      if (!Array.isArray(newSecurityQuestions) || newSecurityQuestions.length < 2) {
-        return NextResponse.json({ error: 'Please select and answer two security questions.' }, { status: 400 });
-      }
-      const cleaned = newSecurityQuestions
-        .filter((sq: any) => sq?.question && String(sq.answer || '').trim())
-        .map((sq: any) => ({
-          question: String(sq.question).trim(),
-          answer: String(sq.answer).trim()
-        }));
-      if (cleaned.length < 2) {
-        return NextResponse.json({ error: 'Please provide answers for both security questions.' }, { status: 400 });
-      }
-      updateData.securityQuestions = cleaned;
     }
 
     await db.user.update({
