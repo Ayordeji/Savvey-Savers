@@ -92,10 +92,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { action, commitmentId, paymentId, month, year, amount, memberId, receiptUrl, sendNotification, sendEmail, templateId, memberIds, commitmentIds, deductionAmount, deductionNote } = await request.json();
+    const { action, commitmentId, paymentId, month, year, amount, memberId, receiptUrl, sendNotification, sendEmail: sendEmailFlag, templateId, memberIds, commitmentIds, deductionAmount, deductionNote } = await request.json();
 
     // Check whether email notification is requested (defaults to true unless explicitly turned off)
-    const notifyByEmail = sendEmail === true || sendEmail === 'true' || sendNotification === 'yes' || sendNotification === true || (sendEmail === undefined && sendNotification === undefined);
+    const notifyByEmail = sendEmailFlag === true || sendEmailFlag === 'true' || sendNotification === 'yes' || sendNotification === true || (sendEmailFlag === undefined && sendNotification === undefined);
 
     if (!action) {
       return NextResponse.json({ error: 'Action is required.' }, { status: 400 });
