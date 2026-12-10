@@ -196,16 +196,24 @@ function wrapInEmailTemplate({
 </html>`;
 }
 
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export async function sendEmail({
   to,
   subject,
   body,
   html,
+  attachments,
 }: {
   to: string;
   subject: string;
   body: string;
   html?: string;
+  attachments?: EmailAttachment[];
 }) {
   try {
     const plainText = stripHtmlToPlainText(body);
@@ -231,7 +239,16 @@ export async function sendEmail({
         replyTo: 'admin@savveysavers.com',
         subject,
         text: plainText,
-        html: emailHtml
+        html: emailHtml,
+        ...(attachments && attachments.length > 0
+          ? {
+              attachments: attachments.map((att) => ({
+                filename: att.filename,
+                content: att.content,
+                contentType: att.contentType || 'application/pdf',
+              })),
+            }
+          : {}),
       });
 
       if (response.error) {

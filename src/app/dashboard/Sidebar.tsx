@@ -80,6 +80,7 @@ export default function Sidebar({ user }: SidebarProps) {
     { name: 'Members', href: '/dashboard/users', icon: Users },
     { name: 'Savings Commitments', href: '/dashboard/commitments', icon: CalendarCheck },
     { name: 'Payments', href: '/dashboard/payments', icon: CreditCard },
+    { name: 'Documents', href: '/dashboard/documents', icon: FileText },
     { name: 'Harvests', href: '/dashboard/reports/commitments?harvest=YES', icon: Gift },
     { name: 'Waiting List', href: '/dashboard/waiting-list', icon: Clock },
     { name: 'Invitations', href: '/dashboard/invitations', icon: Share2 },
@@ -89,6 +90,7 @@ export default function Sidebar({ user }: SidebarProps) {
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'My Savings Commitments', href: '/dashboard/commitments', icon: CalendarCheck },
     { name: 'My Payments', href: '/dashboard/payments', icon: CreditCard },
+    { name: 'My Documents', href: '/dashboard/documents', icon: FileText },
     { name: 'My Invitations', href: '/dashboard/invitations', icon: Share2 },
   ];
 

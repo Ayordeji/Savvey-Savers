@@ -155,7 +155,8 @@ export function buildContributionNoticeHtml(params: {
     <h3 style="margin: 0 0 8px 0; font-size: 14px; font-weight: 700; color: #0E4F45;">Payment instructions</h3>
     ${renderKeyValueTable([
       ['Account name', params.profile.bankAccountName || params.profile.legalName],
-      ['Sort code / account number', `${params.profile.sortCode || 'Contact Admin'} / ${params.profile.accountNumber || 'Contact Admin'}`],
+      ['Sort code', params.profile.sortCode || 'Contact Admin'],
+      ['Account number', params.profile.accountNumber || 'Contact Admin'],
       ['Payment reference', params.memberDisplayId],
     ])}
   `;
@@ -285,7 +286,8 @@ export function buildFeeInvoiceHtml(params: {
     <h3 style="margin: 0 0 8px 0; font-size: 14px; font-weight: 700; color: #0E4F45;">Payment instructions</h3>
     ${renderKeyValueTable([
       ['Account name', params.profile.bankAccountName || params.profile.legalName],
-      ['Sort code / account number', `${params.profile.sortCode || 'Contact Admin'} / ${params.profile.accountNumber || 'Contact Admin'}`],
+      ['Sort code', params.profile.sortCode || 'Contact Admin'],
+      ['Account number', params.profile.accountNumber || 'Contact Admin'],
       ['Payment reference', params.memberDisplayId],
     ])}
   `;

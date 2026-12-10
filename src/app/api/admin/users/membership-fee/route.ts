@@ -4,11 +4,11 @@ import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import {
-  buildFeeInvoiceHtml,
   formatSscDocRef,
   getBusinessProfile,
   getPostcodeSuffix,
 } from '@/lib/sscDocuments';
+import { generateFeeInvoicePdf } from '@/lib/sscPdf';
 
 async function checkAdmin() {
   const cookieStore = await cookies();
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
         const slotQty = unitFee > 0 ? Math.round(parsedAdmin / unitFee) : 0;
         const vatAmount = profile.vatRate > 0 ? Number(((totalFee * profile.vatRate) / 100).toFixed(2)) : 0;
 
-        const invoiceHtml = buildFeeInvoiceHtml({
+        const pdfBuffer = await generateFeeInvoicePdf({
           docRef,
           issueDate: issueDateStr,
           memberName: user.name,
@@ -139,11 +139,18 @@ export async function POST(request: Request) {
           profile,
         });
 
+        const firstName = user.firstName || user.name.split(' ')[0] || user.name;
         await sendEmail({
           to: user.email,
           subject: `Membership & Administration Fee Invoice - ${parsedYear} (${docRef})`,
-          body: `Dear ${user.firstName || user.name},\n\nPlease find your Membership & Administration Fee Invoice (${docRef}) for ${parsedYear} below.`,
-          html: invoiceHtml,
+          body: `Dear <b>${firstName}</b>,\n\nPlease find attached your Membership &amp; Administration Fee Invoice (<b>${docRef}</b>) for <b>${parsedYear}</b>.\n\nYou can also log into your member portal to view and download this invoice at any time:\n<a href="https://www.savveysavers.com/dashboard/documents" style="color: #0E4F45; font-weight: 600;">View &amp; Download in Portal</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`,
+          attachments: [
+            {
+              filename: `${docRef}.pdf`,
+              content: pdfBuffer,
+              contentType: 'application/pdf',
+            },
+          ],
         });
       }
 

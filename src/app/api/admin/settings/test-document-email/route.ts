@@ -1,16 +1,20 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import { db } from '@/lib/db';
 import { sendEmail } from '@/lib/email';
 import {
-  buildContributionNoticeHtml,
-  buildContributionReceiptHtml,
-  buildFeeInvoiceHtml,
-  buildHarvestStatementHtml,
   formatSscDocRef,
   getBusinessProfile,
   getLastDayOfMonthFormatted,
+  getPostcodeSuffix,
 } from '@/lib/sscDocuments';
+import {
+  generateContributionNoticePdf,
+  generateContributionReceiptPdf,
+  generateFeeInvoicePdf,
+  generateHarvestStatementPdf,
+} from '@/lib/sscPdf';
 
 export async function POST(request: Request) {
   const cookieStore = await cookies();
@@ -39,89 +43,138 @@ export async function POST(request: Request) {
     const todayStr = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     const dueDateStr = getLastDayOfMonthFormatted(year, monthName);
 
-    const sampleSlots = [
-      { slotId: 'SC-00233', amount: 1000 },
-      { slotId: 'SC-00234', amount: 1000 },
-      { slotId: 'SC-00235', amount: 1000 },
-    ];
+    // Look up member by targetEmail so test documents reflect their real savings commitment(s)
+    const matchedUser = await db.user.findFirst({
+      where: {
+        email: { equals: targetEmail, mode: 'insensitive' },
+      },
+      include: {
+        commitments: {
+          where: { status: { not: 'CANCELLED' } },
+          orderBy: { collectionYear: 'desc' },
+        },
+      },
+    });
 
+    const memberName = matchedUser?.name || 'Sample Member';
+    const firstName = matchedUser?.firstName || memberName.split(' ')[0] || 'Member';
+    const memberDisplayId = matchedUser?.displayId || matchedUser?.id || 'M-000362';
+    const postcodeSuffix = matchedUser ? getPostcodeSuffix(matchedUser.postCode) : '1AA';
+
+    const activeOrLatestCommitments = matchedUser?.commitments?.length
+      ? (() => {
+          const currentYrCmts = matchedUser.commitments.filter(
+            (c) => Number(c.collectionYear) === year && (c.status === 'ACTIVE' || c.status === 'PENDING')
+          );
+          const list = currentYrCmts.length > 0 ? currentYrCmts : matchedUser.commitments;
+          return list.map((c) => ({
+            slotId: c.displayId || c.id,
+            amount: Number(c.amount || 0),
+          }));
+        })()
+      : [
+          { slotId: 'SC-00233', amount: 1000 },
+          { slotId: 'SC-00234', amount: 1000 },
+          { slotId: 'SC-00235', amount: 1000 },
+        ];
+
+    const idSuffix = memberDisplayId.replace(/[^A-Za-z0-9]/g, '');
     let subject = '';
-    let html = '';
+    let docRef = '';
+    let docLabel = '';
+    let pdfBuffer: Buffer;
 
     if (docType === 'CN') {
-      const docRef = formatSscDocRef('SSC-CN', year, monthNum, 'M000362');
+      docRef = formatSscDocRef('SSC-CN', year, monthNum, idSuffix);
+      docLabel = 'Monthly Contribution Notice';
       subject = `[TEST] Monthly Contribution Notice - ${periodStr} (${docRef})`;
-      html = buildContributionNoticeHtml({
+      pdfBuffer = await generateContributionNoticePdf({
         docRef,
         issueDate: `20 ${periodStr}`,
-        memberName: 'Sample Member',
-        memberDisplayId: 'M-000362',
-        postcodeSuffix: '1AA',
+        memberName,
+        memberDisplayId,
+        postcodeSuffix,
         contributionPeriod: periodStr,
         dueDate: dueDateStr,
-        slots: sampleSlots,
+        slots: activeOrLatestCommitments,
         previousOutstanding: 0,
         profile,
       });
     } else if (docType === 'CR') {
-      const docRef = formatSscDocRef('SSC-CR', year, monthNum, 'M000362');
-      const relatedNoticeRef = formatSscDocRef('SSC-CN', year, monthNum, 'M000362');
+      docRef = formatSscDocRef('SSC-CR', year, monthNum, idSuffix);
+      const relatedNoticeRef = formatSscDocRef('SSC-CN', year, monthNum, idSuffix);
+      docLabel = 'Contribution Receipt';
       subject = `[TEST] Contribution Receipt - ${periodStr} (${docRef})`;
-      html = buildContributionReceiptHtml({
+      pdfBuffer = await generateContributionReceiptPdf({
         docRef,
         issueDate: todayStr,
-        memberName: 'Sample Member',
-        memberDisplayId: 'M-000362',
-        postcodeSuffix: '1AA',
+        memberName,
+        memberDisplayId,
+        postcodeSuffix,
         contributionPeriod: periodStr,
         paymentReceivedOn: todayStr,
-        slots: sampleSlots,
+        slots: activeOrLatestCommitments,
         relatedNoticeRef,
         outstandingBalance: 0,
+        profile,
       });
     } else if (docType === 'FI') {
-      const docRef = formatSscDocRef('SSC-FI', year, monthNum, 'M000362');
+      docRef = formatSscDocRef('SSC-FI', year, monthNum, idSuffix);
+      docLabel = 'Membership & Administration Fee Invoice';
       const unitFee = profile.additionalSlotAdminFee || 10;
-      const vatAmount = profile.vatRate > 0 ? Number((((profile.baseMembershipFee + unitFee * 3) * profile.vatRate) / 100).toFixed(2)) : 0;
+      const totalMonthly = activeOrLatestCommitments.reduce((sum, s) => sum + s.amount, 0);
+      const slotQty = Math.max(0, Math.floor(totalMonthly / 1000) - 1);
+      const vatAmount = profile.vatRate > 0 ? Number((((profile.baseMembershipFee + unitFee * slotQty) * profile.vatRate) / 100).toFixed(2)) : 0;
       subject = `[TEST] Membership & Administration Fee Invoice - ${year} (${docRef})`;
-      html = buildFeeInvoiceHtml({
+      pdfBuffer = await generateFeeInvoicePdf({
         docRef,
         issueDate: todayStr,
-        memberName: 'Sample Member',
-        memberDisplayId: 'M-000362',
-        postcodeSuffix: '1AA',
+        memberName,
+        memberDisplayId,
+        postcodeSuffix,
         membershipYear: year,
         dueDate: dueDateStr,
         baseFee: profile.baseMembershipFee,
-        additionalSlotQty: 3,
+        additionalSlotQty: slotQty,
         additionalSlotFeePerUnit: unitFee,
         vatAmount,
         profile,
       });
     } else if (docType === 'HS') {
-      const docRef = formatSscDocRef('SSC-HS', year, monthNum, 'SC00233');
+      const firstSlot = activeOrLatestCommitments[0] || { slotId: 'SC-00233', amount: 1000 };
+      docRef = formatSscDocRef('SSC-HS', year, monthNum, firstSlot.slotId);
+      docLabel = 'Harvest Payment Statement';
       subject = `[TEST] Harvest Payment Statement - ${periodStr} (${docRef})`;
-      html = buildHarvestStatementHtml({
+      pdfBuffer = await generateHarvestStatementPdf({
         docRef,
         issueDate: todayStr,
-        memberName: 'Sample Member',
-        memberDisplayId: 'M-000362',
-        postcodeSuffix: '1AA',
+        memberName,
+        memberDisplayId,
+        postcodeSuffix,
         harvestPeriod: periodStr,
         paymentDate: todayStr,
-        slots: [{ slotId: 'SC-00233', amount: 12000 }],
+        slots: [{ slotId: firstSlot.slotId, amount: firstSlot.amount * 12 }],
         deductionAmount: 250,
         deductionNote: 'Sample agreed deduction',
+        profile,
       });
     } else {
       return NextResponse.json({ error: 'Invalid docType.' }, { status: 400 });
     }
 
+    const coverBody = `Dear <b>${firstName}</b>,\n\nPlease find attached your test <b>${docLabel}</b> (<b>${docRef}</b>) as a PDF document.\n\nYou can also log into your member portal to view and download your documents at any time:\n<a href="https://www.savveysavers.com/dashboard/documents" style="color: #0E4F45; font-weight: 600;">View &amp; Download in Portal</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`;
+
     const res = await sendEmail({
       to: targetEmail,
       subject,
-      body: subject,
-      html,
+      body: coverBody,
+      attachments: [
+        {
+          filename: `${docRef}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
     });
 
     if (!res.success) {

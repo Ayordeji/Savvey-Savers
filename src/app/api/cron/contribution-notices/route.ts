@@ -4,12 +4,12 @@ import { sendEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import {
-  buildContributionNoticeHtml,
   formatSscDocRef,
   getBusinessProfile,
   getLastDayOfMonthFormatted,
   getPostcodeSuffix,
 } from '@/lib/sscDocuments';
+import { generateContributionNoticePdf } from '@/lib/sscPdf';
 
 async function isAuthorized(request: Request) {
   // Allow Vercel Cron secret OR authenticated Admin session
@@ -73,14 +73,14 @@ async function dispatchMonthlyContributionNotices(options: { month?: string; yea
       continue;
     }
 
-    // Filter out slots already confirmed for targetMonthName + targetYear
+    // Filter out slots that already have a confirmed/recorded payment for targetMonthName + targetYear
     const unpaidSlots = member.commitments.filter(cmt => {
       const confirmed = member.payments.some(
         p =>
           p.commitmentId === cmt.id &&
-          p.month?.toLowerCase() === targetMonthName.toLowerCase() &&
+          p.month?.trim().toLowerCase() === targetMonthName.toLowerCase() &&
           p.year === targetYear &&
-          p.status === 'CONFIRMED'
+          ['CONFIRMED', 'PAID', 'RECORDED'].includes((p.status || '').toUpperCase())
       );
       return !confirmed;
     });
@@ -93,29 +93,38 @@ async function dispatchMonthlyContributionNotices(options: { month?: string; yea
     const memberDisplayId = member.displayId || member.id;
     const docRef = formatSscDocRef('SSC-CN', targetYear, monthNum, memberDisplayId);
     const totalDue = unpaidSlots.reduce((sum, s) => sum + Number(s.amount || 0), 0);
-
-    const noticeHtml = buildContributionNoticeHtml({
-      docRef,
-      issueDate: issueDateStr,
-      memberName: member.name,
-      memberDisplayId,
-      postcodeSuffix: getPostcodeSuffix(member.postCode),
-      contributionPeriod: periodStr,
-      dueDate: dueDateStr,
-      slots: unpaidSlots.map(s => ({
-        slotId: s.displayId || s.id,
-        amount: Number(s.amount || 0),
-      })),
-      previousOutstanding: 0,
-      profile,
-    });
+    const firstName = member.firstName || member.name.split(' ')[0] || member.name;
 
     if (!options.dryRun && member.email) {
+      const pdfBuffer = await generateContributionNoticePdf({
+        docRef,
+        issueDate: issueDateStr,
+        memberName: member.name,
+        memberDisplayId,
+        postcodeSuffix: getPostcodeSuffix(member.postCode),
+        contributionPeriod: periodStr,
+        dueDate: dueDateStr,
+        slots: unpaidSlots.map(s => ({
+          slotId: s.displayId || s.id,
+          amount: Number(s.amount || 0),
+        })),
+        previousOutstanding: 0,
+        profile,
+      });
+
+      const coverBody = `Dear <b>${firstName}</b>,\n\nPlease find attached your Monthly Contribution Notice (<b>${docRef}</b>) for <b>${periodStr}</b>.\n\nTotal contribution due: <b>£${totalDue.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>\nPayment due date: <b>${dueDateStr}</b>\n\nYou can also log into your member portal to view and download this notice at any time:\n<a href="https://www.savveysavers.com/dashboard/documents" style="color: #0E4F45; font-weight: 600;">View &amp; Download in Portal</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`;
+
       const emailRes = await sendEmail({
         to: member.email,
         subject: `Monthly Contribution Notice - ${periodStr} (${docRef})`,
-        body: `Dear ${member.firstName || member.name},\n\nPlease find your Monthly Contribution Notice (${docRef}) for ${periodStr} below.`,
-        html: noticeHtml,
+        body: coverBody,
+        attachments: [
+          {
+            filename: `${docRef}.pdf`,
+            content: pdfBuffer,
+            contentType: 'application/pdf',
+          },
+        ],
       });
 
       if (emailRes.success) {

@@ -4,11 +4,14 @@ import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import {
-  buildContributionReceiptHtml,
-  buildHarvestStatementHtml,
   formatSscDocRef,
+  getBusinessProfile,
   getPostcodeSuffix,
 } from '@/lib/sscDocuments';
+import {
+  generateContributionReceiptPdf,
+  generateHarvestStatementPdf,
+} from '@/lib/sscPdf';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -51,7 +54,8 @@ async function maybeSendConsolidatedContributionReceipt(member: any, month: stri
     const todayStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     const periodStr = `${month} ${year}`;
 
-    const receiptHtml = buildContributionReceiptHtml({
+    const profile = await getBusinessProfile();
+    const pdfBuffer = await generateContributionReceiptPdf({
       docRef,
       issueDate: todayStr,
       memberName: member.name,
@@ -65,13 +69,21 @@ async function maybeSendConsolidatedContributionReceipt(member: any, month: stri
       })),
       relatedNoticeRef,
       outstandingBalance: 0,
+      profile,
     });
 
+    const firstName = member.firstName || member.name.split(' ')[0] || member.name;
     await sendEmail({
       to: member.email,
       subject: `Contribution Receipt - ${periodStr} (${docRef})`,
-      body: `Dear ${member.firstName || member.name},\n\nAll your savings contribution slots for ${periodStr} have been confirmed. Please find your Contribution Receipt (${docRef}) below.`,
-      html: receiptHtml,
+      body: `Dear <b>${firstName}</b>,\n\nAll your savings contribution slots for <b>${periodStr}</b> have been confirmed. Please find your official Contribution Receipt (<b>${docRef}</b>) attached as a PDF.\n\nYou can also log into your member portal to view and download your receipts at any time:\n<a href="https://www.savveysavers.com/dashboard/documents" style="color: #0E4F45; font-weight: 600;">View &amp; Download in Portal</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`,
+      attachments: [
+        {
+          filename: `${docRef}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        },
+      ],
     });
   } catch (err) {
     console.warn('[maybeSendConsolidatedContributionReceipt] Non-blocking error:', err);
@@ -443,14 +455,15 @@ export async function POST(request: Request) {
           url: `${origin}/dashboard/commitments`
         });
 
-        // Also send official Harvest Payment Statement (SSC-HS)
+        // Also send official Harvest Payment Statement (SSC-HS) PDF attachment
         if (member.email) {
           const mIdx = MONTH_NAMES.findIndex((m) => m.toLowerCase() === (cmt.collectionMonth || '').toLowerCase());
           const monthNum = mIdx === -1 ? new Date().getMonth() + 1 : mIdx + 1;
           const memberDisplayId = member.displayId || member.id;
           const docRef = formatSscDocRef('SSC-HS', Number(cmt.collectionYear) || new Date().getFullYear(), monthNum, cmt.displayId || cmt.id);
           const todayStr = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-          const statementHtml = buildHarvestStatementHtml({
+          const profile = await getBusinessProfile();
+          const pdfBuffer = await generateHarvestStatementPdf({
             docRef,
             issueDate: todayStr,
             memberName: member.name,
@@ -461,12 +474,20 @@ export async function POST(request: Request) {
             slots: [{ slotId: cmt.displayId || cmt.id, amount: targetHarvestAmount }],
             deductionAmount: parsedDeduction,
             deductionNote: deductionNote || undefined,
+            profile,
           });
+          const firstName = member.firstName || member.name.split(' ')[0] || member.name;
           await sendEmail({
             to: member.email,
             subject: `Harvest Payment Statement - ${cmt.collectionMonth} ${cmt.collectionYear} (${docRef})`,
-            body: `Dear ${member.firstName || member.name},\n\nPlease find your Harvest Payment Statement (${docRef}) below.`,
-            html: statementHtml,
+            body: `Dear <b>${firstName}</b>,\n\nPlease find attached your official Harvest Payment Statement (<b>${docRef}</b>) for <b>${cmt.collectionMonth} ${cmt.collectionYear}</b>.\n\nYou can also log into your member portal to view and download your statements at any time:\n<a href="https://www.savveysavers.com/dashboard/documents" style="color: #0E4F45; font-weight: 600;">View &amp; Download in Portal</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`,
+            attachments: [
+              {
+                filename: `${docRef}.pdf`,
+                content: pdfBuffer,
+                contentType: 'application/pdf',
+              },
+            ],
           });
         }
 
