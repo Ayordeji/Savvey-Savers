@@ -396,6 +396,23 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Commitment not found.' }, { status: 404 });
     }
 
+    // Enforce the per-member monthly cap when an admin changes the amount or moves the commitment to another year
+    const newAmount = amount ? parseFloat(amount) : Number(cmt.amount);
+    const newYear = collectionYear ? parseInt(collectionYear) : cmt.collectionYear;
+    const newStatus = status || cmt.status;
+    if (COUNTED_COMMITMENT_STATUSES.includes(String(newStatus))) {
+      const others = await db.commitment.findMany({
+        where: { memberId: cmt.memberId, collectionYear: newYear, status: { in: COUNTED_COMMITMENT_STATUSES }, id: { not: cmt.id } },
+        select: { amount: true },
+      });
+      const othersTotal = others.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      if (othersTotal + newAmount > MAX_MONTHLY_SAVING_PER_MEMBER) {
+        return NextResponse.json({
+          error: `The maximum a member can save is £${MAX_MONTHLY_SAVING_PER_MEMBER.toLocaleString('en-GB')} per month. This member already has £${othersTotal.toLocaleString('en-GB')} per month in other ${newYear} commitments.`
+        }, { status: 400 });
+      }
+    }
+
     const isAllocatingMonth =
       !!collectionMonth &&
       collectionMonth !== 'To be allocated' &&

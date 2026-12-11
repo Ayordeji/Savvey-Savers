@@ -4,6 +4,7 @@ import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import { formatPhoneForStorage } from '@/lib/phone';
+import { MAX_MONTHLY_SAVING_PER_MEMBER } from '@/lib/commitmentLimits';
 
 
 
@@ -178,6 +179,13 @@ export async function POST(request: Request) {
     if (!name || !email || !phone) {
       return NextResponse.json(
         { error: 'Name, email, and phone number are required.' },
+        { status: 400 }
+      );
+    }
+
+    if (commitmentAmount && parseFloat(commitmentAmount) > MAX_MONTHLY_SAVING_PER_MEMBER) {
+      return NextResponse.json(
+        { error: `The maximum a member can save is £${MAX_MONTHLY_SAVING_PER_MEMBER.toLocaleString('en-GB')} per month.` },
         { status: 400 }
       );
     }
