@@ -113,6 +113,21 @@ function NextItem({ icon, title, text }: { icon: React.ReactNode; title: string;
   );
 }
 
+function SlotBreakdown({ commitments, showMonth }: { commitments: CommitmentSummary[]; showMonth: boolean }) {
+  if (commitments.length < 2) return null;
+  return (
+    <div style={{ marginTop: '10px' }}>
+      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#4B5563', margin: '4px 0 6px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Your slots</div>
+      {commitments.map((c, i) => (
+        <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '0.8rem', padding: '5px 0', color: '#374151', borderBottom: '1px dashed #ECE8E2' }}>
+          <span>Slot {i + 1} · {c.goal}{showMonth ? ` · ${c.collectionMonth} ${c.collectionYear}` : ''}</span>
+          <span style={{ fontWeight: 700, color: '#111827' }}>{gbp(c.amount)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /* ---------- main flow ---------- */
 
 export default function OnboardingFlow({ stage, user, commitments }: Props) {
@@ -188,6 +203,7 @@ export default function OnboardingFlow({ stage, user, commitments }: Props) {
           <Row label="Number of slots" value={commitments.length} />
           <Row label="Commitment period" value={`${COMMITMENT_MONTHS} months`} />
           <Row label="Collection month" value="Awaiting allocation" highlight />
+          <SlotBreakdown commitments={commitments} showMonth={false} />
         </Card>
 
         <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#111827', margin: '20px 0 12px' }}>What happens next?</h2>
@@ -232,8 +248,10 @@ export default function OnboardingFlow({ stage, user, commitments }: Props) {
           <h2 style={{ fontSize: '1rem', fontWeight: 800, color: '#111827', margin: '0 0 6px' }}>Your Savings Arrangement</h2>
           <Row label="Monthly contribution" value={gbp(totals.monthly)} />
           <Row label={commitments.length > 1 ? 'Savings goals' : 'Savings goal'} value={Array.from(new Set(commitments.map((c) => c.goal))).join(', ')} />
+          <Row label="Number of slots" value={commitments.length} />
           <Row label="Commitment period" value={`${COMMITMENT_MONTHS} months`} />
           <Row label={months.length > 1 ? 'Collection months' : 'Collection month'} value={<span style={{ color: GREEN }}>{months.join(', ')}</span>} />
+          <SlotBreakdown commitments={commitments} showMonth />
         </Card>
 
         <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#111827', margin: '20px 0 12px' }}>What happens now?</h2>

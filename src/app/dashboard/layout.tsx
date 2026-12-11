@@ -11,7 +11,7 @@ import GlobalHeader from './GlobalHeader';
 import SessionTimeout from './SessionTimeout';
 import TermsAgreementModal from './TermsAgreementModal';
 import OnboardingCompleteCheck from './OnboardingCompleteCheck';
-import { hasAllocatedCommitment } from '@/lib/onboarding';
+import { hasAllocatedCommitment, ONBOARDING_CYCLE_YEAR } from '@/lib/onboarding';
 
 export default async function DashboardLayout({
   children,
@@ -61,7 +61,7 @@ export default async function DashboardLayout({
     try {
       const memberCommitments = await db.commitment.findMany({
         where: { memberId: user.id, status: { not: 'CANCELLED' } },
-        select: { collectionMonth: true, status: true },
+        select: { collectionMonth: true, status: true, collectionYear: true },
       });
       if (!hasAllocatedCommitment(memberCommitments)) {
         gateToOnboarding = true;
@@ -69,7 +69,9 @@ export default async function DashboardLayout({
         const confirmedPayments = await db.payment.count({
           where: { userId: user.id, status: { in: ['CONFIRMED', 'PAID', 'RECORDED'] } },
         });
-        showOnboardingCompleteCheck = confirmedPayments === 0;
+        // Only brand-new members (no commitments before the onboarding cycle) get the one-off "Onboarding Complete" screen
+        const isExistingMember = memberCommitments.some((c) => Number(c.collectionYear) < ONBOARDING_CYCLE_YEAR);
+        showOnboardingCompleteCheck = confirmedPayments === 0 && !isExistingMember;
       }
     } catch (gateErr) {
       console.warn('DashboardLayout onboarding gate error:', gateErr);

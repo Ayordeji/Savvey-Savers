@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/db';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
-import { hasAllocatedCommitment } from '@/lib/onboarding';
+import { hasAllocatedCommitment, isAllocated, ONBOARDING_CYCLE_YEAR } from '@/lib/onboarding';
 import OnboardingFlow, { type OnboardingStage } from './OnboardingFlow';
 
 export const dynamic = 'force-dynamic';
@@ -28,14 +28,20 @@ export default async function OnboardingPage() {
     where: { userId: user.id, status: { in: ['CONFIRMED', 'PAID', 'RECORDED'] } },
   });
 
+  // Existing members (any commitment in a cycle before the onboarding cycle) never see the new-member screens
+  const isExistingMember = commitments.some((c) => Number(c.collectionYear) < ONBOARDING_CYCLE_YEAR);
+
   let stage: OnboardingStage;
+  let shown = commitments;
   if (commitments.length === 0) {
     stage = 'READY';
   } else if (!hasAllocatedCommitment(commitments)) {
     stage = 'AWAITING';
-  } else if (confirmedPayments === 0) {
-    // Allocated but not yet contributing: show "Onboarding Complete" (once per device, checked client-side)
+    shown = commitments.filter((c) => !isAllocated(c));
+  } else if (confirmedPayments === 0 && !isExistingMember) {
+    // New member, allocated but not yet contributing: show "Onboarding Complete" (once per device, checked client-side)
     stage = 'COMPLETE';
+    shown = commitments.filter((c) => isAllocated(c) && Number(c.collectionYear) >= ONBOARDING_CYCLE_YEAR);
   } else {
     redirect('/dashboard');
   }
@@ -48,7 +54,7 @@ export default async function OnboardingPage() {
         firstName: user.firstName || user.name?.split(' ')[0] || 'there',
         membershipFeeConfirmed: Boolean(user.membershipFeeConfirmed),
       }}
-      commitments={commitments.map((c) => ({
+      commitments={shown.map((c) => ({
         id: c.id,
         displayId: c.displayId || c.id,
         amount: Number(c.amount) || 0,
