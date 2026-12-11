@@ -21,7 +21,12 @@ export default function DashboardTransitionLoader() {
       }
       
       if (target && target.tagName === 'A') {
+        // Ignore new-tab clicks, downloads and API links: they never change the page,
+        // so the overlay would never be dismissed.
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        if (target.hasAttribute('download')) return;
         const href = target.getAttribute('href');
+        if (href && href.startsWith('/api/')) return;
         const targetAttr = target.getAttribute('target');
         
         // Match only internal page transitions that are not the current route
@@ -34,6 +39,8 @@ export default function DashboardTransitionLoader() {
           !href.startsWith('tel:')
         ) {
           setLoading(true);
+          // Safety net: never leave the overlay up if the navigation doesn't happen.
+          window.setTimeout(() => setLoading(false), 8000);
         }
       }
     };
