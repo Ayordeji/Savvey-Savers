@@ -3,6 +3,8 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { CheckCircle2, Eye, EyeOff, Check, X, LogIn } from 'lucide-react';
+import { formatDobInput, validateDob } from '@/lib/dateOfBirth';
+import { normalizeUkPhone } from '@/lib/phone';
 // Firebase auth removed — using JWT-based auth
 
 const DEFAULT_SECURITY_QUESTIONS = [
@@ -88,6 +90,7 @@ function ActivationContent() {
             if (data.addressLine2) setAddressLine2(data.addressLine2);
             if (data.city) setCity(data.city);
             if (data.postCode) setPostCode(data.postCode);
+            if (data.dateOfBirth) setDateOfBirth(data.dateOfBirth);
           } else if (data.loginRedirect) {
             setLoginRedirect(true);
             setLinkError(data.error || 'Your account is ready. Please log in.');
@@ -123,7 +126,7 @@ function ActivationContent() {
   const ruleLength = password.length >= 8;
   const ruleCase = /[a-z]/.test(password) && /[A-Z]/.test(password);
   const ruleNumber = /[0-9]/.test(password);
-  const ruleSpecial = /[£$#!*&]/.test(password);
+  const ruleSpecial = /[^A-Za-z0-9\s]/.test(password);
   const isPasswordValid = ruleLength && ruleCase && ruleNumber && ruleSpecial;
 
   const handleStep1Submit = (e: React.FormEvent) => {
@@ -138,12 +141,19 @@ function ActivationContent() {
       setError('Please fill in all required fields marked with *.');
       return;
     }
-    
-    const phoneClean = phone.replace(/[^\d+]/g, '');
-    if (phoneClean.length < 10 || !phoneClean.startsWith('+44')) {
-      setError('Please enter a valid UK phone number starting with +44');
+
+    const dobError = validateDob(dateOfBirth);
+    if (dobError) {
+      setError(dobError);
       return;
     }
+    
+    const normalizedPhone = normalizeUkPhone(phone);
+    if (!normalizedPhone) {
+      setError('Please enter a valid UK phone number (e.g. 07700 900022).');
+      return;
+    }
+    setPhone(normalizedPhone);
 
     setStep(2);
   };
@@ -204,7 +214,7 @@ function ActivationContent() {
           city,
           postCode,
           country: 'UNITED KINGDOM',
-          dateOfBirth: dateOfBirth || null,
+          dateOfBirth: dateOfBirth.trim(),
           termsAccepted: true,
           securityQuestions: securityQuestionsData,
         }),
@@ -405,13 +415,12 @@ function ActivationContent() {
                   type="tel"
                   required
                   value={phone}
-                  onChange={(e) => {
-                    let val = e.target.value.replace(/[^\d+]/g, '');
-                    if (val.startsWith('0')) val = '+44' + val.substring(1);
-                    else if (val.length > 0 && !val.startsWith('+')) val = '+44' + val;
-                    setPhone(val);
+                  onChange={(e) => setPhone(e.target.value)}
+                  onBlur={() => {
+                    const normalized = normalizeUkPhone(phone);
+                    if (normalized) setPhone(normalized);
                   }}
-                  placeholder="+44 7700 900022"
+                  placeholder="e.g. 07700 900022"
                   className="form-input"
                   style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', backgroundColor: 'var(--bg-main)', borderColor: 'var(--border-color)', color: 'var(--text-main)' }}
                 />
@@ -497,11 +506,14 @@ function ActivationContent() {
               </div>
 
               <div>
-                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.82rem' }}>Date of Birth <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>(DD/MM/YYYY – optional)</span></label>
+                <label className="form-label" style={{ fontWeight: 600, fontSize: '0.82rem' }}>Date of Birth * <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 400 }}>(DD/MM/YYYY)</span></label>
                 <input
                   type="text"
+                  required
+                  inputMode="numeric"
+                  autoComplete="bday"
                   value={dateOfBirth}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
+                  onChange={(e) => setDateOfBirth(formatDobInput(e.target.value))}
                   placeholder="e.g. 15/06/1985"
                   maxLength={10}
                   className="form-input"
@@ -579,23 +591,23 @@ function ActivationContent() {
 
               {/* Password Complexity Checklist (Matching Screenshot 2) */}
               <div style={{ backgroundColor: '#fff5f5', padding: '12px 16px', borderRadius: '8px', border: '1px solid #fed7d7', fontSize: '0.8rem' }}>
-                <span style={{ fontWeight: 600, color: '#dc2626', display: 'block', marginBottom: '8px' }}>Password should be:</span>
+                <span style={{ fontWeight: 600, color: '#000000', display: 'block', marginBottom: '8px' }}>Password should be:</span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: ruleLength ? '#16a34a' : '#dc2626' }}>
-                    {ruleLength ? <Check size={14} /> : <X size={14} />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#000000' }}>
+                    {ruleLength ? <Check size={14} color="#16a34a" /> : <X size={14} color="#dc2626" />}
                     <span>8 or more characters</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: ruleCase ? '#16a34a' : '#dc2626' }}>
-                    {ruleCase ? <Check size={14} /> : <X size={14} />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#000000' }}>
+                    {ruleCase ? <Check size={14} color="#16a34a" /> : <X size={14} color="#dc2626" />}
                     <span>At least one upper and one lowercase letter</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: ruleNumber ? '#16a34a' : '#dc2626' }}>
-                    {ruleNumber ? <Check size={14} /> : <X size={14} />}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#000000' }}>
+                    {ruleNumber ? <Check size={14} color="#16a34a" /> : <X size={14} color="#dc2626" />}
                     <span>At least one number</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: ruleSpecial ? '#16a34a' : '#dc2626' }}>
-                    {ruleSpecial ? <Check size={14} /> : <X size={14} />}
-                    <span>At least one of the following special characters [ £ $ # ! * & ]</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#000000' }}>
+                    {ruleSpecial ? <Check size={14} color="#16a34a" /> : <X size={14} color="#dc2626" />}
+                    <span>At least one special character (e.g. ! @ # $ % £ & *)</span>
                   </div>
                 </div>
               </div>

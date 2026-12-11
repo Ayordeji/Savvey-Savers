@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import bcrypt from 'bcryptjs';
+import { validateDob } from '@/lib/dateOfBirth';
+import { normalizeUkPhone } from '@/lib/phone';
 
 
 export async function POST(request: Request) {
@@ -16,6 +18,7 @@ export async function POST(request: Request) {
       city,
       postCode,
       country,
+      dateOfBirth,
       termsAccepted,
       securityQuestions,
     } = await request.json();
@@ -25,6 +28,11 @@ export async function POST(request: Request) {
         { error: 'Invitation ID and password are required' },
         { status: 400 }
       );
+    }
+
+    const dobError = validateDob(dateOfBirth);
+    if (dobError) {
+      return NextResponse.json({ error: dobError }, { status: 400 });
     }
 
     if (password.length < 8) {
@@ -99,12 +107,13 @@ export async function POST(request: Request) {
       lastName: updatedLastName,
       name: fullName,
       passwordHash: passwordHash,
-      phone: (phone || user.phone || '').trim(),
+      phone: normalizeUkPhone(phone) || normalizeUkPhone(user.phone) || (phone || user.phone || '').trim(),
       addressLine1: (addressLine1 || user.addressLine1 || '').trim(),
       addressLine2: (addressLine2 || user.addressLine2 || '').trim(),
       city: (city || user.city || '').trim(),
       postCode: (postCode || user.postCode || '').trim(),
       country: 'UNITED KINGDOM',
+      dateOfBirth: String(dateOfBirth).trim(),
       termsAccepted: (termsAccepted === true) ? true : Boolean(user.termsAccepted),
     };
 
@@ -222,6 +231,7 @@ export async function GET(request: Request) {
       addressLine2: user.addressLine2,
       city: user.city,
       postCode: user.postCode,
+      dateOfBirth: user.dateOfBirth,
     });
   } catch (err: any) {
     console.error('Verify invitation error:', err);

@@ -6,6 +6,7 @@ import { Search, Plus, Eye, Edit, Trash2, X, MoreVertical, BellRing, Check, Poun
 import { useDialog } from '@/context/DialogContext';
 import PaginationControls from '../PaginationControls';
 import styles from './commitments.module.css';
+import { MAX_MONTHLY_SAVING_PER_MEMBER, COUNTED_COMMITMENT_STATUSES } from '@/lib/commitmentLimits';
 
 interface Commitment {
   id: string;
@@ -76,6 +77,18 @@ function CommitmentsContent() {
   const [yearFilter, setYearFilter] = useState(() => new Date().getFullYear().toString());
   const [sendEmailNotification, setSendEmailNotification] = useState(true);
   const [loading, setLoading] = useState(true);
+
+  // Members: if nothing exists in the default (current) year but commitments exist in
+  // another year (e.g. the 2027 cycle), switch the year filter so they can see them.
+  const autoYearApplied = useRef(false);
+  useEffect(() => {
+    if (autoYearApplied.current || loading || currentUser?.role !== 'MEMBER' || commitments.length === 0) return;
+    autoYearApplied.current = true;
+    const years = commitments.map((c) => Number(c.collectionYear)).filter((y) => !Number.isNaN(y));
+    if (years.length > 0 && !years.includes(Number(yearFilter))) {
+      setYearFilter(String(Math.max(...years)));
+    }
+  }, [loading, currentUser, commitments, yearFilter]);
 
   // Settings configs
   const [goals, setGoals] = useState<{ name: string; enabled: boolean }[]>([]);
@@ -371,8 +384,23 @@ function CommitmentsContent() {
     setOpenDropdownId(null);
   };
 
+  // Monthly saving cap (per member, per cycle year) shown in the Add modal
+  const addTargetMemberId = currentUser?.role === 'ADMIN' ? formSaverId : currentUser?.id;
+  const addTargetYear = currentUser?.role === 'MEMBER' ? '2027' : String(formYear);
+  const existingMonthlyTotal = commitments
+    .filter((c) => c.memberId === addTargetMemberId && String(c.collectionYear) === addTargetYear && COUNTED_COMMITMENT_STATUSES.includes(String(c.status)))
+    .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const newSlotsMonthlyTotal = formSlots.reduce((sum, s) => sum + (parseFloat(s.amount) || 0), 0);
+  const projectedMonthlyTotal = existingMonthlyTotal + newSlotsMonthlyTotal;
+  const exceedsMonthlyCap = projectedMonthlyTotal > MAX_MONTHLY_SAVING_PER_MEMBER;
+  const formatGbp = (n: number) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
   const handleAddSubmit = async (requestCollection: boolean) => {
     setErrorMsg('');
+    if (exceedsMonthlyCap) {
+      setErrorMsg(`The maximum a member can save is ${formatGbp(MAX_MONTHLY_SAVING_PER_MEMBER)} per month. Please reduce the slot amounts.`);
+      return;
+    }
     if (currentUser?.role === 'ADMIN' && !formSaverId) {
       setErrorMsg('Please select a member.');
       return;
@@ -404,6 +432,8 @@ function CommitmentsContent() {
         if (res2.ok) {
           setCommitments(await res2.json());
         }
+        // Show the year the new commitment belongs to, so it is visible straight away
+        setYearFilter(currentUser?.role === 'MEMBER' ? '2027' : String(formYear));
         setActiveModal('NONE');
       } else {
         const data = await res.json();
@@ -1209,6 +1239,35 @@ function CommitmentsContent() {
         </div>
       </div>
 
+      {/* Getting started guidance for new members */}
+      {currentUser?.role === 'MEMBER' && !loading && commitments.length === 0 && (
+        <div style={{ backgroundColor: '#F0F7F3', border: '1px solid #CFE3D7', borderRadius: '16px', padding: '20px 22px' }}>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#1F3D2E', margin: '0 0 6px 0' }}>
+            Welcome! Here&apos;s how to get started
+          </h3>
+          <p style={{ fontSize: '0.85rem', color: '#374151', margin: '0 0 14px 0', lineHeight: 1.5 }}>
+            You don&apos;t have a savings commitment yet. Follow these steps to join the 2027 savings cycle.
+          </p>
+          <ol style={{ margin: 0, paddingLeft: '20px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.85rem', color: '#111827', lineHeight: 1.5 }}>
+            <li>Tap <strong>Create New Savings Commitment</strong> above.</li>
+            <li>Choose your <strong>savings goal</strong> and <strong>monthly amount</strong>. You can add more than one slot, up to <strong>£4,000 per month</strong> in total.</li>
+            <li>Your collection (payout) month will show as <strong>To be allocated</strong>. The admin team will assign your month and let you know.</li>
+            <li>Each month you&apos;ll receive a <strong>Contribution Notice</strong> by email with the amount due and payment details. Once your payment is confirmed, a <strong>Contribution Receipt</strong> is sent to you.</li>
+            <li>Download your notices, receipts and statements at any time from <strong>My Documents</strong>.</li>
+          </ol>
+          <button
+            onClick={handleOpenAddModal}
+            style={{ marginTop: '16px', backgroundColor: '#2E5A44', color: '#FFFFFF', border: 'none', borderRadius: '10px', padding: '10px 18px', fontWeight: 600, fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+          >
+            <Plus size={16} />
+            <span>Create My First Commitment</span>
+          </button>
+        </div>
+      )}
+
+      {/* Hidden for first-time members with no commitments, so they only see the getting-started guidance */}
+      {!(currentUser?.role === 'MEMBER' && !loading && commitments.length === 0) && (
+      <>
       {/* 4 KPI Progress Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
         {/* Card 1: Active Commitments */}
@@ -2356,6 +2415,8 @@ function CommitmentsContent() {
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* --- ADD COMMITMENT MODAL --- */}
       {activeModal === 'ADD' && (
@@ -2386,13 +2447,13 @@ function CommitmentsContent() {
                 </div>
               )}
 
-              {/* Multi-Slot Configuration (Up to 4 slots) */}
+              {/* Multi-Slot Configuration (no slot limit; total capped per month) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <label className="form-label" style={{ margin: 0 }}>
-                    Commitment Slots ({formSlots.length} of 4)
+                    Commitment Slots ({formSlots.length})
                   </label>
-                  {formSlots.length < 4 && (
+                  {!exceedsMonthlyCap && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2520,10 +2581,26 @@ function CommitmentsContent() {
                 </div>
               </div>
 
+              {/* Monthly total vs £4,000 cap */}
+              <div style={{ backgroundColor: exceedsMonthlyCap ? '#FEF2F2' : '#F0F7F3', border: `1px solid ${exceedsMonthlyCap ? '#FECACA' : '#CFE3D7'}`, borderRadius: '10px', padding: '10px 14px', fontSize: '0.8rem', color: '#111827', lineHeight: 1.5 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                  <span>Total monthly saving</span>
+                  <span>{formatGbp(projectedMonthlyTotal)} / {formatGbp(MAX_MONTHLY_SAVING_PER_MEMBER)}</span>
+                </div>
+                {existingMonthlyTotal > 0 && (
+                  <div style={{ color: '#4B5563' }}>Includes {formatGbp(existingMonthlyTotal)} from existing {addTargetYear} commitments.</div>
+                )}
+                {exceedsMonthlyCap ? (
+                  <div style={{ color: '#B91C1C', fontWeight: 600 }}>This is over the {formatGbp(MAX_MONTHLY_SAVING_PER_MEMBER)} monthly maximum. Please reduce or remove a slot.</div>
+                ) : (
+                  <div style={{ color: '#4B5563' }}>You can add as many slots as you like, up to {formatGbp(MAX_MONTHLY_SAVING_PER_MEMBER)} per month in total.</div>
+                )}
+              </div>
+
               <div style={{ marginTop: '12px' }}>
                 <button
                   onClick={() => handleAddSubmit(false)}
-                  disabled={formSubmitting}
+                  disabled={formSubmitting || exceedsMonthlyCap}
                   className="btn btn-primary"
                   style={{ width: '100%', padding: '12px 24px', fontWeight: 600 }}
                 >

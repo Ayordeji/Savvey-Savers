@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import { sendTemplatedEmail } from '@/lib/email';
+import { MAX_MONTHLY_SAVING_PER_MEMBER, COUNTED_COMMITMENT_STATUSES } from '@/lib/commitmentLimits';
 
 async function getUserSession() {
   const cookieStore = await cookies();
@@ -173,11 +174,11 @@ export async function POST(request: Request) {
     // Members can only create commitments for themselves
     const targetMemberId = session.role === 'ADMIN' ? memberId : session.id;
 
-    // Normalize single or multi-slot payload (max 4 slots)
+    // Normalize single or multi-slot payload (no slot limit; total monthly amount is capped below)
     const normalizedSlots: Array<{ amount: number; goal: string }> = [];
     if (Array.isArray(slots) && slots.length > 0) {
       const firstNonEmptyGoal = slots.find((s: any) => s?.goal && String(s.goal).trim())?.goal || goal || 'Savings';
-      for (const s of slots.slice(0, 4)) {
+      for (const s of slots) {
         const amt = parseFloat(s?.amount);
         if (!isNaN(amt) && amt > 0) {
           normalizedSlots.push({
@@ -215,6 +216,20 @@ export async function POST(request: Request) {
     const startYear = session.role === 'MEMBER'
       ? (parseInt(collectionYear) || 2027)
       : (parseInt(collectionYear) || new Date().getFullYear());
+
+    // Enforce the per-member monthly saving cap for this cycle year
+    const existingForYear = await db.commitment.findMany({
+      where: { memberId: targetMemberId, collectionYear: startYear, status: { in: COUNTED_COMMITMENT_STATUSES } },
+      select: { amount: true },
+    });
+    const existingMonthly = existingForYear.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const newMonthly = normalizedSlots.reduce((sum, s) => sum + s.amount, 0);
+    if (existingMonthly + newMonthly > MAX_MONTHLY_SAVING_PER_MEMBER) {
+      const remaining = Math.max(0, MAX_MONTHLY_SAVING_PER_MEMBER - existingMonthly);
+      return NextResponse.json({
+        error: `The maximum a member can save is £${MAX_MONTHLY_SAVING_PER_MEMBER.toLocaleString('en-GB')} per month. ${remaining > 0 ? `Up to £${remaining.toLocaleString('en-GB')} per month can still be added for ${startYear}.` : `The ${startYear} limit has already been reached.`}`
+      }, { status: 400 });
+    }
 
     const currentYear = new Date().getFullYear();
     let status = 'ACTIVE';
