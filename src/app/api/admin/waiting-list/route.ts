@@ -100,7 +100,7 @@ export async function POST(request: Request) {
     const userDisplayId = `M-${nextIdStr}`;
 
     // 2. Create User
-    const newUser = await db.user.create({ data: {
+    await db.user.create({ data: {
       id: userDisplayId,
       displayId: userDisplayId,
       name: entry.name,
@@ -116,67 +116,8 @@ export async function POST(request: Request) {
       invitedBy: entry.referredBy
     } });
 
-    // 3. Create active commitment based on their waiting list promise
-    const currentDate = new Date();
-    const currentMonth = currentDate.toLocaleString('default', { month: 'long' });
-    const currentYear = currentDate.getFullYear();
-    const isPast15th = currentDate.getDate() > 15;
-    
-    // Determine the collection month/year
-    let collectionMonthName = currentMonth;
-    let collectionYear = currentYear;
-    
-    if (isPast15th) {
-      // Shift to next month
-      const nextMonthDate = new Date(currentDate.setMonth(currentDate.getMonth() + 1));
-      collectionMonthName = nextMonthDate.toLocaleString('default', { month: 'long' });
-      collectionYear = nextMonthDate.getFullYear();
-    }
-
-    // Determine goal and set end date based on mode
-    let goal = 'Standard Savings';
-    let endDate = null;
-    
-    if (inviteMode === 'yearly') {
-       goal = 'Yearly Savings (12 Months)';
-       endDate = new Date(currentYear + 1, currentDate.getMonth(), currentDate.getDate()); // +1 year
-    } else if (inviteMode === 'monthly') {
-       goal = 'Monthly Flexible Savings';
-    } else {
-       goal = 'Indefinite Savings';
-    }
-
-    // Generate sequential SC-XXXXX displayId
-    const existingCommitments = await db.commitment.findMany({
-      select: { id: true, displayId: true }
-    });
-    let maxScNum = 0;
-    for (const ec of existingCommitments) {
-      if (ec.displayId && /^SC-\d+$/.test(ec.displayId)) {
-        const num = parseInt(ec.displayId.replace(/^SC-0*/, '') || '0', 10);
-        if (num > maxScNum) maxScNum = num;
-      }
-      if (ec.id && /^SC-\d+$/.test(ec.id)) {
-        const num = parseInt(ec.id.replace(/^SC-0*/, '') || '0', 10);
-        if (num > maxScNum) maxScNum = num;
-      }
-    }
-    const nextScId = `SC-${String(maxScNum + 1).padStart(5, '0')}`;
-
-    await db.commitment.create({
-       data: {
-         id: nextScId,
-         displayId: nextScId,
-         memberId: newUser.id,
-         memberName: newUser.name,
-         amount: entry.monthlySavingsCommitment,
-         goal,
-         collectionMonth: collectionMonthName,
-         collectionYear: collectionYear,
-         endDate: endDate,
-         status: 'ACTIVE'
-       }
-    });
+    // 3. No commitment is created here: the new member sets up their own savings commitment in the
+    //    guided onboarding journey after activating, and an admin then allocates the collection month.
 
     // Remove prospect from waiting list
     await db.waitingList.delete({ where: { id: waitingListId } });

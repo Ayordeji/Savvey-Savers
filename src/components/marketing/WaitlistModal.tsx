@@ -397,9 +397,10 @@ export default function WaitlistModal({ isOpen, onClose, initialReferrer = '' }:
                     color: 'var(--text-main)',
                   }}
                 >
-                  <option value="£100 - £500">£100 - £500</option>
-                  <option value="£500 - £1000">£500 - £1000</option>
-                  <option value="£1000+">£1000+</option>
+                  <option value="£100 - £500">£100 – £500</option>
+                  <option value="£500 - £1,000">£500 – £1,000</option>
+                  <option value="£1,000 - £2,000">£1,000 – £2,000</option>
+                  <option value="£2,000 - £4,000">£2,000 – £4,000</option>
                 </select>
               </div>
 

@@ -47,8 +47,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const rawAmount = String(monthlySavingsCommitment || '').replace(/[^0-9.]/g, '');
-    const commitmentVal = parseFloat(rawAmount) || 0;
+    // The form sends a range label such as "£500 - £1,000". Store the lower bound as the number
+    // (previously every digit was concatenated, turning "£500 - £1000" into 5001000).
+    const amountLabel = String(monthlySavingsCommitment || '').trim();
+    const firstNumber = amountLabel.match(/\d[\d,]*(?:\.\d+)?/);
+    const commitmentVal = firstNumber ? parseFloat(firstNumber[0].replace(/,/g, '')) || 0 : 0;
+    const amountText = amountLabel || (commitmentVal > 0 ? `£${commitmentVal}` : '');
 
     const normalizedEmail = email.toLowerCase().trim();
 
@@ -103,7 +107,7 @@ export async function POST(request: Request) {
           await db.notification.create({ data: {
             userId: admin.id,
             message: commitmentVal > 0 
-              ? `New prospect ${name} signed up on the waiting list. Intended amount: £${commitmentVal}.`
+              ? `New prospect ${name} signed up on the waiting list. Intended amount: ${amountText}.`
               : `New prospect ${name} signed up on the waiting list.`,
             type: 'WAITING_LIST_SIGNUP',
             isRead: false,
@@ -112,7 +116,7 @@ export async function POST(request: Request) {
           await sendEmail({
             to: admin.email,
             subject: 'Savvey Savers - New Waiting List Signup',
-            body: `Hello ${admin.name},\n\nA new prospect has registered on the Savvey Savers waiting list.\n\nDetails:\n- Name: ${name}\n- Email: ${email}\n- Phone: ${phone}\n${commitmentVal > 0 ? `- Intended Monthly Savings: £${commitmentVal}\n` : ''}${referredBy ? `- Referred By: ${referredBy}\n` : ''}\nYou can review and approve this signup inside your coordinator dashboard.\n\nBest regards,\nSavvey Savers Team`
+            body: `Hello ${admin.name},\n\nA new prospect has registered on the Savvey Savers waiting list.\n\nDetails:\n- Name: ${name}\n- Email: ${email}\n- Phone: ${phone}\n${amountText ? `- Intended Monthly Savings: ${amountText}\n` : ''}${referredBy ? `- Referred By: ${referredBy}\n` : ''}\nYou can review and approve this signup inside your coordinator dashboard.\n\nBest regards,\nSavvey Savers Team`
           });
         } catch (adminErr) {
           console.warn(`Failed notification for admin ${admin.email}:`, adminErr);
@@ -136,7 +140,7 @@ export async function POST(request: Request) {
       last_name: lName,
       email: normalizedEmail,
       phone: phone,
-      savings_commitment: commitmentVal.toString(),
+      savings_commitment: amountText.replace(/^£/, ''),
       referred_by: referredBy || 'N/A'
     });
 
