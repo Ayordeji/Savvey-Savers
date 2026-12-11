@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { sendEmail, sendTemplatedEmail } from '@/lib/email';
+import { normalizeUkPhone } from '@/lib/phone';
 
 export async function POST(request: Request) {
   try {
-    const { name, email, phone, monthlySavingsCommitment, referredBy } = await request.json();
+    const { name, email, phone: rawPhone, monthlySavingsCommitment, referredBy } = await request.json();
+
+    // Automatically convert UK numbers to +44 format (e.g. 07541221030 -> +447541221030)
+    const phone = normalizeUkPhone(rawPhone) || String(rawPhone || '').trim();
 
     if (!name || !email || !phone) {
       return NextResponse.json(
@@ -35,12 +39,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // Input format validation: Strict UK Phone number check (+44 or 07...)
-    const cleanedPhone = String(phone || '').trim().replace(/[\s\-\(\)]/g, '');
-    const isUkPhone = /^(\+44|0)[1-9]\d{8,9}$/.test(cleanedPhone);
-    if (!isUkPhone) {
+    // Input format validation: must be a valid UK number once normalised
+    if (!normalizeUkPhone(rawPhone)) {
       return NextResponse.json(
-        { error: 'Only valid UK phone numbers starting with +44 or 07... are accepted.' },
+        { error: 'Please enter a valid UK mobile number (e.g. 07700 900022).' },
         { status: 400 }
       );
     }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { X, User, Mail, Phone, ArrowRight, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { normalizeUkPhone } from '@/lib/phone';
 
 interface WaitlistModalProps {
   isOpen: boolean;
@@ -22,25 +23,19 @@ export default function WaitlistModal({ isOpen, onClose, initialReferrer = '' }:
 
   if (!isOpen) return null;
 
-  const validateUkPhoneNumber = (phoneStr: string) => {
-    if (!phoneStr) return false;
-    const cleaned = phoneStr.replace(/[\s\-\(\)]/g, '');
-    if (/^\+44\d{10}$/.test(cleaned)) return true;
-    if (/^0\d{10}$/.test(cleaned)) return true;
-    if (/^44\d{10}$/.test(cleaned)) return true;
-    return false;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError('');
 
-    if (!validateUkPhoneNumber(phone)) {
-      setError('Please provide a valid UK phone number (e.g. +44 7700 900022 or 07700 900022).');
+    // Automatically convert to UK format, e.g. 07541221030 -> +447541221030
+    const normalizedPhone = normalizeUkPhone(phone);
+    if (!normalizedPhone) {
+      setError('Please enter a valid UK mobile number (e.g. 07700 900022).');
       setIsLoading(false);
       return;
     }
+    setPhone(normalizedPhone);
 
     try {
       const res = await fetch('/api/waiting-list', {
@@ -49,7 +44,7 @@ export default function WaitlistModal({ isOpen, onClose, initialReferrer = '' }:
         body: JSON.stringify({
           name,
           email,
-          phone,
+          phone: normalizedPhone,
           monthlySavingsCommitment: amount,
           referredBy: hasReferrer ? referrer : '',
         }),
@@ -363,7 +358,11 @@ export default function WaitlistModal({ isOpen, onClose, initialReferrer = '' }:
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+44 7700 900022 or 07700 900022"
+                    onBlur={() => {
+                      const normalized = normalizeUkPhone(phone);
+                      if (normalized) setPhone(normalized);
+                    }}
+                    placeholder="e.g. 07700 900022"
                     style={{
                       width: '100%',
                       boxSizing: 'border-box',
