@@ -82,8 +82,28 @@ export async function GET() {
 
           const totalMonthly = yearCmts.reduce((s, c) => s + Number(c.amount || 0), 0);
 
+          // The Monthly Contribution Notice is issued for every month of the cycle, paid or not,
+          // so it can always be viewed or downloaded. Members see the current month's notice from
+          // the 20th (when it is emailed); admins can generate it at any time.
+          const noticeIssued = yr < currentYear || mIdx < currentMonthIdx || now.getDate() >= 20 || isAdmin;
+          if (noticeIssued) {
+            docs.push({
+              id: `CN-${user.id}-${yr}-${monthNum}`,
+              docRef: formatSscDocRef('SSC-CN', yr, monthNum, idSuffix),
+              type: 'CN',
+              title: 'Monthly Contribution Notice',
+              period,
+              issueDate: `20 ${monthName.slice(0, 3)} ${yr}`,
+              amount: totalMonthly,
+              memberId: user.id,
+              memberName: user.name,
+              memberDisplayId,
+              downloadUrl: `/api/documents/download?type=CN&userId=${encodeURIComponent(user.id)}&year=${yr}&month=${encodeURIComponent(monthName)}`,
+            });
+          }
+
+          // The Contribution Receipt appears once every slot for the month is paid.
           if (allPaidForMonth) {
-            const docRef = formatSscDocRef('SSC-CR', yr, monthNum, idSuffix);
             const confirmedPayment = user.payments.find(
               (p) =>
                 p.year === yr &&
@@ -93,7 +113,7 @@ export async function GET() {
             const issueDt = confirmedPayment?.confirmedAt || confirmedPayment?.createdAt || new Date(yr, mIdx, 28);
             docs.push({
               id: `CR-${user.id}-${yr}-${monthNum}`,
-              docRef,
+              docRef: formatSscDocRef('SSC-CR', yr, monthNum, idSuffix),
               type: 'CR',
               title: 'Contribution Receipt',
               period,
@@ -104,24 +124,6 @@ export async function GET() {
               memberDisplayId,
               downloadUrl: `/api/documents/download?type=CR&userId=${encodeURIComponent(user.id)}&year=${yr}&month=${encodeURIComponent(monthName)}`,
             });
-          } else {
-            // Only list Contribution Notice if on/after the 20th of current month (or past months)
-            if (yr < currentYear || mIdx < currentMonthIdx || now.getDate() >= 20) {
-              const docRef = formatSscDocRef('SSC-CN', yr, monthNum, idSuffix);
-              docs.push({
-                id: `CN-${user.id}-${yr}-${monthNum}`,
-                docRef,
-                type: 'CN',
-                title: 'Monthly Contribution Notice',
-                period,
-                issueDate: `20 ${monthName.slice(0, 3)} ${yr}`,
-                amount: totalMonthly,
-                memberId: user.id,
-                memberName: user.name,
-                memberDisplayId,
-                downloadUrl: `/api/documents/download?type=CN&userId=${encodeURIComponent(user.id)}&year=${yr}&month=${encodeURIComponent(monthName)}`,
-              });
-            }
           }
         }
       }
