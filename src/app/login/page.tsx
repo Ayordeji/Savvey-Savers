@@ -99,7 +99,8 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok) {
-        setResetMessage(data.message || `A password reset link has been dispatched to ${resetEmail}.`);
+        // Continue on the reset page, where the member enters the emailed code and a new password.
+        window.location.href = `/reset-password?email=${encodeURIComponent(resetEmail.trim())}`;
       } else {
         setResetError(data.error || 'Failed to send password reset link.');
       }

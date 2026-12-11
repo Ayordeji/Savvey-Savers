@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { CheckCircle2, AlertCircle, Save, Users } from 'lucide-react';
 import { normalizeUkPhone, formatPhoneForStorage } from '@/lib/phone';
+import { formatDobInput, validateDob } from '@/lib/dateOfBirth';
 
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
@@ -18,6 +19,8 @@ export default function ProfilePage() {
   const [addressLine2, setAddressLine2] = useState('');
   const [city, setCity] = useState('');
   const [postCode, setPostCode] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [dobMissing, setDobMissing] = useState(false);
   const [country, setCountry] = useState('United Kingdom');
 
   // Next of Kin
@@ -45,6 +48,8 @@ export default function ProfilePage() {
         setAddressLine2(data.addressLine2 || '');
         setCity(data.city || '');
         setPostCode(data.postCode || '');
+        setDateOfBirth(data.dateOfBirth || '');
+        setDobMissing(!data.dateOfBirth);
         setCountry(data.country || 'United Kingdom');
         setNextOfKinName(data.nextOfKinName || '');
         setNextOfKinRelationship(data.nextOfKinRelationship || '');
@@ -73,6 +78,13 @@ export default function ProfilePage() {
 
     if (!validateUkPhoneNumber(phone)) {
       setErrorMsg('Please enter a valid UK phone number (e.g. 07700 900022).');
+      setSaving(false);
+      return;
+    }
+
+    const dobError = validateDob(dateOfBirth);
+    if (dobError) {
+      setErrorMsg(dobError);
       setSaving(false);
       return;
     }
@@ -113,6 +125,7 @@ export default function ProfilePage() {
           nextOfKinPhone: formatPhoneForStorage(nextOfKinPhone),
           nextOfKinEmail,
           nextOfKinAddress,
+          dateOfBirth: dateOfBirth.trim(),
         }),
       });
 
@@ -284,6 +297,30 @@ export default function ProfilePage() {
               style={{ width: '100%', padding: '12px 16px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', fontSize: '0.95rem', color: '#1e293b' }}
             />
           </div>
+        </div>
+
+        {/* Date of Birth */}
+        <div className="form-group" style={{ margin: 0, maxWidth: '50%', minWidth: '220px' }}>
+          <label className="form-label" style={{ fontWeight: 600, color: '#334155', fontSize: '0.9rem', marginBottom: '8px', display: 'block' }}>
+            Date of Birth <span style={{ color: '#ef4444' }}>*</span> <span style={{ fontWeight: 400, fontSize: '0.78rem', color: '#64748b' }}>(DD/MM/YYYY)</span>
+          </label>
+          <input
+            type="text"
+            required
+            inputMode="numeric"
+            autoComplete="bday"
+            maxLength={10}
+            value={dateOfBirth}
+            onChange={(e) => setDateOfBirth(formatDobInput(e.target.value))}
+            placeholder="e.g. 15/06/1985"
+            className="form-input"
+            style={{ width: '100%', padding: '12px 16px', backgroundColor: dobMissing && !dateOfBirth ? '#FFFBEB' : '#f8fafc', border: `1px solid ${dobMissing && !dateOfBirth ? '#F59E0B' : '#cbd5e1'}`, borderRadius: '10px', fontSize: '0.95rem', color: '#1e293b' }}
+          />
+          {dobMissing && !dateOfBirth && (
+            <span style={{ display: 'block', marginTop: '6px', fontSize: '0.78rem', color: '#B45309', fontWeight: 600 }}>
+              Please add your date of birth to complete your membership record.
+            </span>
+          )}
         </div>
 
         {/* Country */}

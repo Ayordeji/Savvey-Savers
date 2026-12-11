@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import { formatPhoneForStorage } from '@/lib/phone';
+import { validateDob } from '@/lib/dateOfBirth';
 
 async function getAuthUser() {
   const cookieStore = await cookies();
@@ -44,6 +45,7 @@ export async function GET() {
     addressLine2: user.addressLine2 || '',
     city: user.city || '',
     postCode: user.postCode || '',
+    dateOfBirth: user.dateOfBirth || '',
     country: user.country || 'United Kingdom',
     role: user.role,
     termsAccepted: Boolean(user.termsAccepted),
@@ -103,8 +105,17 @@ export async function PUT(req: Request) {
       nextOfKinRelationship,
       nextOfKinPhone,
       nextOfKinEmail,
-      nextOfKinAddress
+      nextOfKinAddress,
+      dateOfBirth
     } = body;
+
+    // Date of Birth is required; validate when provided (older clients may not send it)
+    if (dateOfBirth !== undefined) {
+      const dobError = validateDob(dateOfBirth);
+      if (dobError) {
+        return NextResponse.json({ error: dobError }, { status: 400 });
+      }
+    }
 
     const updatedFirstName = (firstName || '').trim();
     const updatedLastName = (lastName || '').trim();
@@ -122,6 +133,7 @@ export async function PUT(req: Request) {
         city: (city || '').trim(),
         postCode: (postCode || '').trim(),
         country: (country || 'United Kingdom').trim(),
+        dateOfBirth: dateOfBirth !== undefined ? String(dateOfBirth).trim() : user.dateOfBirth,
         nextOfKinName: nextOfKinName !== undefined ? (nextOfKinName || '').trim() : user.nextOfKinName,
         nextOfKinRelationship: nextOfKinRelationship !== undefined ? (nextOfKinRelationship || '').trim() : user.nextOfKinRelationship,
         nextOfKinPhone: nextOfKinPhone !== undefined ? formatPhoneForStorage(nextOfKinPhone) : user.nextOfKinPhone,

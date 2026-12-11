@@ -1,217 +1,145 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { db } from '@/lib/db';
-import { sendTemplatedEmail } from '@/lib/email';
+import { sendEmail } from '@/lib/email';
+import { createOtp, verifyOtp, otpErrorMessage, OTP_TTL_MINUTES } from '@/lib/otp';
 
-const DEFAULT_SECURITY_QUESTIONS = [
-  'What is the name of your favourite primary school teacher?',
-  'What was the name of your first pet?',
-  'In what city were you born?',
-  'What is your mother’s maiden name?',
-  'What was the make of your first car?',
-];
+/**
+ * Password reset by one-time code sent to the member's email.
+ *  POST { email }                  -> emails a 6-digit code (always answers with a generic message)
+ *  PUT  { email, code, password }  -> checks the code and sets the new password
+ *  PUT  { token, password }        -> legacy reset links sent before the switch to codes
+ *  GET  ?token=                    -> checks a legacy link
+ * Requesting a reset never changes the current password, so nobody can lock a member out.
+ */
+
+const OTP_PURPOSE = 'reset';
+const GENERIC_MESSAGE =
+  'If an account exists for that email, we have sent a 6-digit code to it. The code is valid for 10 minutes.';
+
+function passwordError(password: string): string | null {
+  if (!password || password.length < 8) return 'Password must be at least 8 characters long.';
+  if (!/[a-z]/.test(password) || !/[A-Z]/.test(password)) return 'Password must include uppercase and lowercase letters.';
+  if (!/[0-9]/.test(password)) return 'Password must include at least one number.';
+  if (!/[^A-Za-z0-9\s]/.test(password)) return 'Password must include at least one special character.';
+  return null;
+}
+
+const findUserByEmail = (email: string) =>
+  db.user.findFirst({ where: { email: { equals: email.trim(), mode: 'insensitive' } } });
+
+const isActivated = (passwordHash: string | null) => !!passwordHash && passwordHash !== 'pending_activation';
+
+async function setPassword(userId: string, email: string, password: string, how: string) {
+  const passwordHash = await bcrypt.hash(password, 10);
+  await db.user.update({
+    where: { id: userId },
+    data: { passwordHash, invitationId: null, invitationExpiresAt: null },
+  });
+  await db.auditLog.create({
+    data: { action: 'PASSWORD_RESET', details: `User ${email} reset their password (${how}).`, userId },
+  });
+}
 
 export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(request.url);
-    const token = searchParams.get('token');
+    const token = new URL(request.url).searchParams.get('token');
+    if (!token) return NextResponse.json({ valid: false, error: 'Missing reset token.' }, { status: 400 });
 
-    if (!token) {
-      return NextResponse.json({ valid: false, error: 'Missing reset token.' }, { status: 400 });
-    }
-
-    const user = await db.user.findFirst({
-      where: { invitationId: token }
-    });
-
-    if (!user) {
+    const user = await db.user.findFirst({ where: { invitationId: token } });
+    if (!user || !isActivated(user.passwordHash)) {
       return NextResponse.json({ valid: false, error: 'This password reset link is invalid or has already been used.' }, { status: 400 });
     }
-
     if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
-      return NextResponse.json({ valid: false, error: 'This password reset link has expired. Please request a new one.' }, { status: 400 });
+      return NextResponse.json({ valid: false, error: 'This password reset link has expired. Please request a new code.' }, { status: 400 });
     }
-
-    const savedQuestions = Array.isArray((user as any).securityQuestions)
-      ? ((user as any).securityQuestions as Array<{ question: string; answer: string }>).filter(sq => sq?.question && sq?.answer)
-      : [];
-
-    const settingsSq = (await db.setting.findUnique({ where: { key: 'securityQuestions' } }))?.value;
-    const availableQuestions = Array.isArray(settingsSq) && settingsSq.length > 0
-      ? settingsSq.map(String)
-      : DEFAULT_SECURITY_QUESTIONS;
-
-    return NextResponse.json({
-      valid: true,
-      email: user.email,
-      hasSecurityQuestions: savedQuestions.length > 0,
-      questions: savedQuestions.map(sq => sq.question),
-      availableQuestions
-    });
-  } catch (err: any) {
+    return NextResponse.json({ valid: true, email: user.email });
+  } catch (err) {
     console.error('Verify reset token error:', err);
     return NextResponse.json({ valid: false, error: 'Failed to verify reset link.' }, { status: 500 });
   }
 }
 
-export async function PUT(request: Request) {
-  try {
-    const { token, password, securityAnswers, newSecurityQuestions } = await request.json();
-
-    if (!token || !password) {
-      return NextResponse.json({ error: 'Reset token and new password are required.' }, { status: 400 });
-    }
-
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Password must be at least 8 characters long.' }, { status: 400 });
-    }
-
-    const user = await db.user.findFirst({
-      where: { invitationId: token }
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: 'This password reset link is invalid or has already been used.' }, { status: 400 });
-    }
-
-    if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
-      return NextResponse.json({ error: 'This password reset link has expired. Please request a new one.' }, { status: 400 });
-    }
-
-    const savedQuestions = Array.isArray((user as any).securityQuestions)
-      ? ((user as any).securityQuestions as Array<{ question: string; answer: string }>).filter(sq => sq?.question && sq?.answer)
-      : [];
-
-    const updateData: any = {
-      passwordHash: await bcrypt.hash(password, 10),
-      invitationId: null,
-      invitationExpiresAt: null,
-      isActive: true
-    };
-
-    if (savedQuestions.length > 0) {
-      // Verify all saved security questions from onboarding
-      if (!securityAnswers || typeof securityAnswers !== 'object') {
-        return NextResponse.json({ error: 'Please answer your security questions to reset your password.' }, { status: 400 });
-      }
-      for (const sq of savedQuestions) {
-        const provided = String(securityAnswers[sq.question] || '').trim().toLowerCase();
-        const expected = String(sq.answer || '').trim().toLowerCase();
-        if (!provided || provided !== expected) {
-          return NextResponse.json({ error: 'One or more security question answers do not match our records.' }, { status: 400 });
-        }
-      }
-    } else {
-      // Legacy account without saved security questions — enforce setting 2 questions for future resets
-      if (!Array.isArray(newSecurityQuestions) || newSecurityQuestions.length < 2) {
-        return NextResponse.json({ error: 'Please select and answer two security questions.' }, { status: 400 });
-      }
-      const cleaned = newSecurityQuestions
-        .filter((sq: any) => sq?.question && String(sq.answer || '').trim())
-        .map((sq: any) => ({
-          question: String(sq.question).trim(),
-          answer: String(sq.answer).trim()
-        }));
-      if (cleaned.length < 2) {
-        return NextResponse.json({ error: 'Please provide answers for both security questions.' }, { status: 400 });
-      }
-      updateData.securityQuestions = cleaned;
-    }
-
-    await db.user.update({
-      where: { id: user.id },
-      data: updateData
-    });
-
-    await db.auditLog.create({
-      data: {
-        action: 'USER_PASSWORD_RESET',
-        details: `User ${user.email} completed password reset with security question verification.`,
-        userId: user.id
-      }
-    });
-
-    return NextResponse.json({ success: true });
-  } catch (err: any) {
-    console.error('Complete password reset error:', err);
-    return NextResponse.json({ error: 'Failed to reset password.' }, { status: 500 });
-  }
-}
-
-
 export async function POST(request: Request) {
   try {
     const { email } = await request.json();
-
-    if (!email) {
-      return NextResponse.json({ error: 'Email address is required.' }, { status: 400 });
+    if (!email || typeof email !== 'string') {
+      return NextResponse.json({ error: 'Please enter your email address.' }, { status: 400 });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const user = await findUserByEmail(email);
+    // Only activated, active accounts get a code. The answer is the same either way so the
+    // form can't be used to find out which emails are registered.
+    if (user && user.isActive !== false && isActivated(user.passwordHash)) {
+      const code = await createOtp(OTP_PURPOSE, user.id);
+      const name = user.firstName || user.name?.split(' ')[0] || 'Member';
+      const resetUrl = `https://www.savveysavers.com/reset-password?email=${encodeURIComponent(user.email)}`;
+      const body = `Hi ${name},
 
-    // Check if user exists in Database (case-insensitive)
-    const user = await db.user.findFirst({
-      where: {
-        email: {
-          equals: normalizedEmail,
-          mode: 'insensitive'
-        }
-      }
-    });
+We received a request to reset your Savvey Savers password.
 
-    if (!user) {
-      // Mitigate user enumeration by returning a success status even if email is not found
-      return NextResponse.json({
-        success: true,
-        message: 'If this email is registered, a password reset link has been dispatched. Please check your inbox and Spam/Junk folder.'
+Your verification code is: ${code}
+
+Enter this code on the password reset page to choose a new password: ${resetUrl}
+
+The code expires in ${OTP_TTL_MINUTES} minutes and can only be used once. If you didn't ask to reset your password, you can ignore this email: your password has not been changed.
+
+Savvey Savers Collective`;
+      const html = `<div style="font-family:Arial,sans-serif;color:#1e293b;line-height:1.6;max-width:520px">
+<p>Hi ${name},</p>
+<p>We received a request to reset your Savvey Savers password. Your verification code is:</p>
+<p style="font-size:30px;font-weight:700;letter-spacing:8px;color:#1F5E3B;margin:20px 0">${code}</p>
+<p>Enter this code on the <a href="${resetUrl}" style="color:#1F5E3B">password reset page</a> to choose a new password.</p>
+<p style="color:#64748b;font-size:13px">The code expires in ${OTP_TTL_MINUTES} minutes and can only be used once. If you didn't ask to reset your password, you can ignore this email: your password has not been changed.</p>
+<p>Savvey Savers Collective</p></div>`;
+      await sendEmail({ to: user.email, subject: `${code} is your Savvey Savers verification code`, body, html });
+      await db.auditLog.create({
+        data: { action: 'PASSWORD_RESET_REQUESTED', details: `Password reset code sent to ${user.email}.`, userId: user.id },
       });
     }
 
-    // Generate a unique reset token in the M-XXXXXX format
-    const random6Digit = Math.floor(100000 + Math.random() * 900000).toString();
-    const resetToken = `M-${random6Digit}`;
-    
-    // Set token to expire in 1 hour
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + 1);
+    return NextResponse.json({ success: true, message: GENERIC_MESSAGE });
+  } catch (err) {
+    console.error('Password reset request error:', err);
+    return NextResponse.json({ error: 'Failed to send the reset code. Please try again.' }, { status: 500 });
+  }
+}
 
-    // Save token to user and invalidate existing password until reset is completed
-    await db.user.update({
-      where: { id: user.id },
-      data: {
-        invitationId: resetToken,
-        invitationExpiresAt: expiresAt,
-        passwordHash: 'reset_pending'
+export async function PUT(request: Request) {
+  try {
+    const { email, code, token, password } = await request.json();
+
+    const pwError = passwordError(String(password || ''));
+    if (pwError) return NextResponse.json({ error: pwError }, { status: 400 });
+
+    // Legacy reset links emailed before codes were introduced.
+    if (token) {
+      const user = await db.user.findFirst({ where: { invitationId: String(token) } });
+      if (!user || !isActivated(user.passwordHash)) {
+        return NextResponse.json({ error: 'This password reset link is invalid or has already been used.' }, { status: 400 });
       }
-    });
-
-    const envAppUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL;
-    let origin = envAppUrl;
-    if (!origin) {
-      const host = request.headers.get('host') || 'savveysavers.com';
-      const protocol = request.headers.get('x-forwarded-proto') || 'https';
-      origin = `${protocol}://${host}`;
-    }
-    
-    const resetLink = `${origin}/reset-password?token=${resetToken}`;
-
-    const sendResult = await sendTemplatedEmail("1", normalizedEmail, {
-      name: user.name,
-      reacturl: resetLink
-    });
-
-    if (!sendResult.success) {
-      const errMsg = 'error' in sendResult ? (sendResult as any).error : 'Failed to send reset email';
-      return NextResponse.json({ error: `Failed to send email: ${errMsg}` }, { status: 500 });
+      if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
+        return NextResponse.json({ error: 'This password reset link has expired. Please request a new code.' }, { status: 400 });
+      }
+      await setPassword(user.id, user.email, password, 'email link');
+      return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({
-      success: true,
-      message: `A password reset link has been dispatched to ${normalizedEmail}. Please check your inbox and Spam/Junk folder.`
-    });
+    if (!email || !code) {
+      return NextResponse.json({ error: 'Please enter your email and the 6-digit code.' }, { status: 400 });
+    }
+    const user = await findUserByEmail(String(email));
+    if (!user || !isActivated(user.passwordHash)) {
+      return NextResponse.json({ error: otpErrorMessage('missing') }, { status: 400 });
+    }
 
-  } catch (err: any) {
-    console.error('Password reset endpoint error:', err);
-    return NextResponse.json({ error: 'Internal server error.' }, { status: 500 });
+    const result = await verifyOtp(OTP_PURPOSE, user.id, String(code).replace(/\s/g, ''));
+    if (result !== 'ok') return NextResponse.json({ error: otpErrorMessage(result) }, { status: 400 });
+
+    await setPassword(user.id, user.email, password, 'email code');
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error('Password reset error:', err);
+    return NextResponse.json({ error: 'Failed to reset password. Please try again.' }, { status: 500 });
   }
 }

@@ -65,8 +65,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // Block activation only if they are active AND already have a real password set (not pending_activation and not reset_pending)
-    const hasRealPassword = !!(user.passwordHash && user.passwordHash !== 'pending_activation' && user.passwordHash !== 'reset_pending');
+    // Block activation once an account has been activated. 'reset_pending' means the member activated
+    // before and later requested a password reset: they must use the password reset (email code) flow,
+    // otherwise anyone could take over the account through this page.
+    const hasRealPassword = !!(user.passwordHash && user.passwordHash !== 'pending_activation');
     if (user.isActive && hasRealPassword) {
       return NextResponse.json(
         { error: 'This account is already active. Please log in instead.', loginRedirect: true },
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
     // If the link has expired but the account is NOT yet activated, auto-extend
     // rather than blocking. This handles members who received old invite_ style links.
     if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
-      if (user.passwordHash && user.passwordHash !== 'pending_activation' && user.passwordHash !== 'reset_pending') {
+      if (user.passwordHash && user.passwordHash !== 'pending_activation') {
         // Already activated — reject
         return NextResponse.json(
           { error: 'Invitation link has expired. Please contact your administrator for a new one.' },
@@ -194,8 +196,10 @@ export async function GET(request: Request) {
       );
     }
 
-    // Block activation only if they are active AND already have a real password set (not pending_activation and not reset_pending)
-    const hasRealPassword = !!(user.passwordHash && user.passwordHash !== 'pending_activation' && user.passwordHash !== 'reset_pending');
+    // Block activation once an account has been activated. 'reset_pending' means the member activated
+    // before and later requested a password reset: they must use the password reset (email code) flow,
+    // otherwise anyone could take over the account through this page.
+    const hasRealPassword = !!(user.passwordHash && user.passwordHash !== 'pending_activation');
     if (user.isActive && hasRealPassword) {
       return NextResponse.json(
         { valid: false, error: 'This account is already active. Please log in instead.', loginRedirect: true },
@@ -206,7 +210,7 @@ export async function GET(request: Request) {
     // If the link has expired but the account is not yet activated, auto-extend
     // rather than blocking (handles members with old invite_ format links).
     if (user.invitationExpiresAt && new Date() > new Date(user.invitationExpiresAt)) {
-      if (user.passwordHash && user.passwordHash !== 'pending_activation' && user.passwordHash !== 'reset_pending') {
+      if (user.passwordHash && user.passwordHash !== 'pending_activation') {
         // Already activated — reject
         return NextResponse.json(
           { valid: false, error: 'This invitation link has expired. Please contact your administrator for a new one.' },

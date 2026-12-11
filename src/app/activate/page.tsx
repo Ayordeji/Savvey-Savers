@@ -9,14 +9,6 @@ import OnboardingStepper from '@/components/onboarding/OnboardingStepper';
 import OnboardingFooter from '@/components/onboarding/OnboardingFooter';
 // Firebase auth removed — using JWT-based auth
 
-const DEFAULT_SECURITY_QUESTIONS = [
-  "What City were you born in?",
-  "In what city did your parents meet?",
-  "What's your favourite movie?",
-  "Who is your favourite celebrity?",
-  "What model was your first car?"
-];
-
 const DEFAULT_AGREEMENT = `<h4 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 12px; color: #1e293b;">
   Savvey Savers Network Limited Membership Agreement
 </h4>
@@ -64,14 +56,11 @@ function ActivationContent() {
   const [showAgreementModal, setShowAgreementModal] = useState(false);
   const [agreementHtml, setAgreementHtml] = useState(DEFAULT_AGREEMENT);
 
-  // Step 2 Password Setup & Security Questions
+  // Step 2 Password Setup
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [securityQuestions, setSecurityQuestions] = useState<string[]>(DEFAULT_SECURITY_QUESTIONS);
-  const [selectedQuestions, setSelectedQuestions] = useState<string[]>([]);
-  const [answers, setAnswers] = useState<{ [q: string]: string }>({});
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -109,13 +98,10 @@ function ActivationContent() {
           setVerifying(false);
         });
 
-      // Fetch Security Questions and Agreement
+      // Fetch the membership agreement
       fetch('/api/admin/settings')
         .then((res) => res.json())
         .then((data) => {
-          if (data.securityQuestions && data.securityQuestions.length > 0) {
-            setSecurityQuestions(data.securityQuestions);
-          }
           if (data.membershipAgreement) {
             setAgreementHtml(data.membershipAgreement);
           }
@@ -162,10 +148,6 @@ function ActivationContent() {
     setStep(2);
   };
 
-  const handleAnswerChange = (q: string, val: string) => {
-    setAnswers({ ...answers, [q]: val });
-  };
-
   const handleStep2Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -180,30 +162,9 @@ function ActivationContent() {
       return;
     }
 
-    if (selectedQuestions.length < 2 || !selectedQuestions[0] || !selectedQuestions[1]) {
-      setError('Please select and answer two security questions.');
-      return;
-    }
-
-    if (selectedQuestions[0] === selectedQuestions[1]) {
-      setError('Please choose two different security questions.');
-      return;
-    }
-
-    const unAnswered = selectedQuestions.some((q) => !answers[q] || !answers[q].trim());
-    if (unAnswered) {
-      setError('Please provide an answer for both selected security questions.');
-      return;
-    }
-
     setLoading(true);
 
     try {
-      const securityQuestionsData = selectedQuestions.map((q) => ({
-        question: q,
-        answer: answers[q].trim(),
-      }));
-
       const res = await fetch('/api/auth/activate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -220,7 +181,6 @@ function ActivationContent() {
           country: 'UNITED KINGDOM',
           dateOfBirth: dateOfBirth.trim(),
           termsAccepted: true,
-          securityQuestions: securityQuestionsData,
         }),
       });
 
@@ -366,7 +326,7 @@ function ActivationContent() {
           <p style={{ fontSize: '0.88rem', color: '#374151', margin: '6px 0 0', lineHeight: 1.5 }}>
             {step === 1
               ? 'Tell us about yourself to set up your membership.'
-              : 'Set your password and security questions to keep your account safe.'}
+              : 'Create a secure password for your account.'}
           </p>
         </div>
 
@@ -644,60 +604,6 @@ function ActivationContent() {
                 {confirmPassword && confirmPassword !== password && (
                   <span style={{ fontSize: '0.75rem', color: '#dc2626', marginTop: '4px', display: 'block' }}>Passwords do not match.</span>
                 )}
-              </div>
-
-              {/* Password Security Questions Section */}
-              <div style={{ marginTop: '8px' }}>
-                <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#111827', marginBottom: '4px' }}>
-                  Security Questions (Select Two)
-                </h4>
-                <p style={{ fontSize: '0.75rem', color: '#4B5563', marginBottom: '12px' }}>
-                  These help us confirm it&apos;s you if you ever need to reset your password.
-                </p>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  {[0, 1].map((slot) => {
-                    const q = selectedQuestions[slot] || '';
-                    const otherQ = selectedQuestions[slot === 0 ? 1 : 0];
-                    return (
-                      <div key={slot} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <select
-                          required
-                          value={q}
-                          onChange={(e) => {
-                            const next = [selectedQuestions[0] || '', selectedQuestions[1] || ''];
-                            const prevQ = next[slot];
-                            next[slot] = e.target.value;
-                            setSelectedQuestions(next);
-                            if (prevQ && prevQ !== e.target.value) {
-                              const nextAnswers = { ...answers };
-                              delete nextAnswers[prevQ];
-                              setAnswers(nextAnswers);
-                            }
-                          }}
-                          className="form-select"
-                          style={{ width: '100%', padding: '10px 12px', fontSize: '0.85rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: q ? '#111827' : '#6B7280' }}
-                        >
-                          <option value="">Select security question {slot + 1}</option>
-                          {securityQuestions.filter((opt) => opt !== otherQ).map((opt) => (
-                            <option key={opt} value={opt}>{opt}</option>
-                          ))}
-                        </select>
-                        {q && (
-                          <input
-                            type="text"
-                            required
-                            value={answers[q] || ''}
-                            onChange={(e) => handleAnswerChange(q, e.target.value)}
-                            placeholder="Your answer"
-                            className="form-input"
-                            style={{ width: '100%', padding: '10px 12px', fontSize: '0.85rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
 
               <div style={{ display: 'flex', gap: '12px', marginTop: '14px' }}>
