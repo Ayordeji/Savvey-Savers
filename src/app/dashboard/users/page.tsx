@@ -7,6 +7,7 @@ import { useDialog } from '@/context/DialogContext';
 import RichFormattingTextarea from '@/components/ui/RichFormattingTextarea';
 import PaginationControls from '../PaginationControls';
 import styles from './users.module.css';
+import { normalizeUkPhone, formatPhoneForStorage } from '@/lib/phone';
 
 interface User {
   id: string;
@@ -162,12 +163,7 @@ export default function ManageUsersPage() {
   };
 
   const validateUkPhoneNumber = (phoneStr: string) => {
-    if (!phoneStr) return false;
-    const cleaned = phoneStr.replace(/[\s\-\(\)]/g, '');
-    if (/^\+44\d{10}$/.test(cleaned)) return true;
-    if (/^0\d{10}$/.test(cleaned)) return true;
-    if (/^44\d{10}$/.test(cleaned)) return true;
-    return false;
+    return normalizeUkPhone(phoneStr) !== null;
   };
 
   const getMembershipFee = (membership?: string) => {
@@ -451,7 +447,7 @@ export default function ManageUsersPage() {
           id: selectedUser.id,
           nextOfKinName: formNextOfKinName,
           nextOfKinRelationship: formNextOfKinRelationship,
-          nextOfKinPhone: formNextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(formNextOfKinPhone),
           nextOfKinEmail: formNextOfKinEmail,
           nextOfKinAddress: formNextOfKinAddress
         }),
@@ -463,7 +459,7 @@ export default function ManageUsersPage() {
           ...prev,
           nextOfKinName: formNextOfKinName,
           nextOfKinRelationship: formNextOfKinRelationship,
-          nextOfKinPhone: formNextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(formNextOfKinPhone),
           nextOfKinEmail: formNextOfKinEmail,
           nextOfKinAddress: formNextOfKinAddress
         } : null);
@@ -724,7 +720,7 @@ export default function ManageUsersPage() {
     }
 
     if (!validateUkPhoneNumber(formPhone)) {
-      setErrorMsg('Phone Number must be a valid number. (UK eg.+447975556677)');
+      setErrorMsg('Please enter a valid UK phone number (e.g. 07975 556677).');
       return;
     }
 
@@ -738,7 +734,7 @@ export default function ManageUsersPage() {
           firstName: formFirstName,
           lastName: formLastName,
           email: formEmail,
-          phone: formPhone,
+          phone: formatPhoneForStorage(formPhone),
           role: formRole,
           membership: formMembership,
           addressLine1: formAddressLine1,
@@ -751,7 +747,7 @@ export default function ManageUsersPage() {
           dateOfBirth: formDateOfBirth || null,
           nextOfKinName: formNextOfKinName,
           nextOfKinRelationship: formNextOfKinRelationship,
-          nextOfKinPhone: formNextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(formNextOfKinPhone),
           nextOfKinEmail: formNextOfKinEmail,
           nextOfKinAddress: formNextOfKinAddress
         }),
@@ -787,7 +783,7 @@ export default function ManageUsersPage() {
       return;
     }
     if (!validateUkPhoneNumber(formPhone)) {
-      setErrorMsg('Phone Number must be a valid number. (UK eg.+447975556677)');
+      setErrorMsg('Please enter a valid UK phone number (e.g. 07975 556677).');
       return;
     }
     setFormSubmitting(true);
@@ -801,7 +797,7 @@ export default function ManageUsersPage() {
           firstName: formFirstName,
           lastName: formLastName,
           email: formEmail,
-          phone: formPhone,
+          phone: formatPhoneForStorage(formPhone),
           role: formRole,
           isSuperAdmin: formIsSuperAdmin,
           isActive: formIsActive,
@@ -815,7 +811,7 @@ export default function ManageUsersPage() {
           dateOfBirth: formDateOfBirth || null,
           nextOfKinName: formNextOfKinName,
           nextOfKinRelationship: formNextOfKinRelationship,
-          nextOfKinPhone: formNextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(formNextOfKinPhone),
           nextOfKinEmail: formNextOfKinEmail,
           nextOfKinAddress: formNextOfKinAddress
         }),
@@ -830,7 +826,7 @@ export default function ManageUsersPage() {
           lastName: formLastName,
           name: `${formFirstName} ${formLastName}`.trim(),
           email: formEmail,
-          phone: formPhone,
+          phone: formatPhoneForStorage(formPhone),
           addressLine1: formAddressLine1,
           addressLine2: formAddressLine2,
           city: formCity,
@@ -838,7 +834,7 @@ export default function ManageUsersPage() {
           country: formCountry,
           nextOfKinName: formNextOfKinName,
           nextOfKinRelationship: formNextOfKinRelationship,
-          nextOfKinPhone: formNextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(formNextOfKinPhone),
           nextOfKinEmail: formNextOfKinEmail,
           nextOfKinAddress: formNextOfKinAddress
         } : null);
@@ -2961,7 +2957,7 @@ export default function ManageUsersPage() {
                 </div>
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Phone *</label>
-                  <input type="tel" required value={formPhone} onChange={(e) => setFormPhone(e.target.value)} placeholder="+44 7700 900011" className="form-input" />
+                  <input type="tel" required value={formPhone} onChange={(e) => setFormPhone(e.target.value)} placeholder="e.g. 07700 900011" className="form-input" />
                 </div>
               </div>
 
@@ -3357,7 +3353,7 @@ export default function ManageUsersPage() {
                     required
                     value={formNextOfKinPhone}
                     onChange={(e) => setFormNextOfKinPhone(e.target.value)}
-                    placeholder="e.g. +44 7700 900123"
+                    placeholder="e.g. 07700 900123"
                     className="form-input"
                   />
                 </div>

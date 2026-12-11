@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { CheckCircle2, AlertCircle, Save, Users } from 'lucide-react';
+import { normalizeUkPhone, formatPhoneForStorage } from '@/lib/phone';
 
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
@@ -67,16 +68,11 @@ export default function ProfilePage() {
     setErrorMsg('');
 
     const validateUkPhoneNumber = (phoneStr: string) => {
-      if (!phoneStr) return false;
-      const cleaned = phoneStr.replace(/[\s\-\(\)]/g, '');
-      if (/^\+44\d{10}$/.test(cleaned)) return true;
-      if (/^0\d{10}$/.test(cleaned)) return true;
-      if (/^44\d{10}$/.test(cleaned)) return true;
-      return false;
+      return normalizeUkPhone(phoneStr) !== null;
     };
 
     if (!validateUkPhoneNumber(phone)) {
-      setErrorMsg('Only valid UK phone numbers (e.g. +44 7700 900022 or 07700900022) are accepted.');
+      setErrorMsg('Please enter a valid UK phone number (e.g. 07700 900022).');
       setSaving(false);
       return;
     }
@@ -94,7 +90,7 @@ export default function ProfilePage() {
     }
 
     if (!validateUkPhoneNumber(nextOfKinPhone)) {
-      setErrorMsg('Next of kin phone number must be a valid UK number (e.g. +44 7700 900123 or 07700900123).');
+      setErrorMsg('Next of kin phone number must be a valid UK number (e.g. 07700 900123).');
       setSaving(false);
       return;
     }
@@ -106,7 +102,7 @@ export default function ProfilePage() {
         body: JSON.stringify({
           firstName,
           lastName,
-          phone,
+          phone: formatPhoneForStorage(phone),
           addressLine1,
           addressLine2,
           city,
@@ -114,7 +110,7 @@ export default function ProfilePage() {
           country,
           nextOfKinName,
           nextOfKinRelationship,
-          nextOfKinPhone,
+          nextOfKinPhone: formatPhoneForStorage(nextOfKinPhone),
           nextOfKinEmail,
           nextOfKinAddress,
         }),
@@ -365,7 +361,7 @@ export default function ProfilePage() {
                 required
                 value={nextOfKinPhone}
                 onChange={(e) => setNextOfKinPhone(e.target.value)}
-                placeholder="e.g. +44 7700 900123"
+                placeholder="e.g. 07700 900123"
                 className="form-input"
                 style={{ width: '100%', padding: '12px 16px', backgroundColor: '#FFFFFF', border: '1px solid #ECE8E2', borderRadius: '8px', fontSize: '0.95rem', color: '#111827' }}
               />

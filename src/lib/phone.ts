@@ -19,3 +19,11 @@ export function normalizeUkPhone(raw: string | null | undefined): string | null 
   if (!/^[1-9]\d{8,9}$/.test(digits)) return null;
   return `+44${digits}`;
 }
+
+/**
+ * For saving: returns the +44 form when the number is a valid UK number,
+ * otherwise the trimmed original (so non-UK or legacy values are never lost).
+ */
+export function formatPhoneForStorage(raw: string | null | undefined): string {
+  return normalizeUkPhone(raw) || String(raw ?? '').trim();
+}

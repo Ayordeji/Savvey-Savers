@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { sendEmail, sendTemplatedEmail } from '@/lib/email';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import { formatPhoneForStorage } from '@/lib/phone';
 
 
 
@@ -221,7 +222,7 @@ export async function POST(request: Request) {
       firstName: firstName || name.split(' ')[0] || '',
       lastName: lastName || name.split(' ').slice(1).join(' ') || '',
       email: normalizedEmail,
-      phone,
+      phone: formatPhoneForStorage(phone),
       role: isMemberInvite ? 'MEMBER' : (role || 'MEMBER'),
       membership: membership || 'Standard Saver',
       isActive: !isMemberInvite, // Inactive / pending approval if invited by a member
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
       termsAccepted: role === 'ADMIN',
       nextOfKinName: nextOfKinName || '',
       nextOfKinRelationship: nextOfKinRelationship || '',
-      nextOfKinPhone: nextOfKinPhone || '',
+      nextOfKinPhone: formatPhoneForStorage(nextOfKinPhone),
       nextOfKinEmail: nextOfKinEmail || '',
       nextOfKinAddress: nextOfKinAddress || ''
     } });
@@ -498,7 +499,7 @@ export async function PUT(request: Request) {
         firstName: firstName || user.firstName || name.split(' ')[0] || '',
         lastName: lastName || user.lastName || name.split(' ').slice(1).join(' ') || '',
         email: email ? email.toLowerCase().trim() : user.email,
-        phone: phone || user.phone,
+        phone: phone ? formatPhoneForStorage(phone) : user.phone,
         membership: membership || undefined,
         role: role || undefined,
         addressLine1: addressLine1 ?? user.addressLine1,
@@ -509,7 +510,7 @@ export async function PUT(request: Request) {
         permissions: permissions ?? user.permissions,
         nextOfKinName: nextOfKinName !== undefined ? nextOfKinName : user.nextOfKinName,
         nextOfKinRelationship: nextOfKinRelationship !== undefined ? nextOfKinRelationship : user.nextOfKinRelationship,
-        nextOfKinPhone: nextOfKinPhone !== undefined ? nextOfKinPhone : user.nextOfKinPhone,
+        nextOfKinPhone: nextOfKinPhone !== undefined ? formatPhoneForStorage(nextOfKinPhone) : user.nextOfKinPhone,
         nextOfKinEmail: nextOfKinEmail !== undefined ? nextOfKinEmail : user.nextOfKinEmail,
         nextOfKinAddress: nextOfKinAddress !== undefined ? nextOfKinAddress : user.nextOfKinAddress,
         ...(typeof body.isActive === 'boolean' ? { isActive: body.isActive } : {})

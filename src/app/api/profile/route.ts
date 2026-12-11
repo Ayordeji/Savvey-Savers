@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
+import { formatPhoneForStorage } from '@/lib/phone';
 
 async function getAuthUser() {
   const cookieStore = await cookies();
@@ -115,7 +116,7 @@ export async function PUT(req: Request) {
         firstName: updatedFirstName,
         lastName: updatedLastName,
         name: fullName,
-        phone: (phone || '').trim(),
+        phone: formatPhoneForStorage(phone),
         addressLine1: (addressLine1 || '').trim(),
         addressLine2: (addressLine2 || '').trim(),
         city: (city || '').trim(),
@@ -123,7 +124,7 @@ export async function PUT(req: Request) {
         country: (country || 'United Kingdom').trim(),
         nextOfKinName: nextOfKinName !== undefined ? (nextOfKinName || '').trim() : user.nextOfKinName,
         nextOfKinRelationship: nextOfKinRelationship !== undefined ? (nextOfKinRelationship || '').trim() : user.nextOfKinRelationship,
-        nextOfKinPhone: nextOfKinPhone !== undefined ? (nextOfKinPhone || '').trim() : user.nextOfKinPhone,
+        nextOfKinPhone: nextOfKinPhone !== undefined ? formatPhoneForStorage(nextOfKinPhone) : user.nextOfKinPhone,
         nextOfKinEmail: nextOfKinEmail !== undefined ? (nextOfKinEmail || '').trim() : user.nextOfKinEmail,
         nextOfKinAddress: nextOfKinAddress !== undefined ? (nextOfKinAddress || '').trim() : user.nextOfKinAddress,
       },
@@ -135,7 +136,7 @@ export async function PUT(req: Request) {
         id: user.id,
         name: fullName,
         email: user.email,
-        phone: (phone || '').trim(),
+        phone: formatPhoneForStorage(phone),
       },
     });
   } catch (err: any) {
