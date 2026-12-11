@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
+import { startNavigationProgress } from '@/components/navigation/NavigationProgress';
 
 interface YearSelectProps {
   selectedYear: string;
@@ -19,6 +20,7 @@ export default function YearSelect({ selectedYear, years }: YearSelectProps) {
     current.set('year', year);
     const search = current.toString();
     const query = search ? `?${search}` : '';
+    startNavigationProgress();
     router.push(`/dashboard${query}`);
   };
 

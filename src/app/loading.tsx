@@ -1,47 +1,40 @@
-'use client';
-
+/** Shown while a page loads when there is no closer loading screen (e.g. opening the dashboard). */
 export default function GlobalLoading() {
   return (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      width: '100vw',
-      height: '100vh',
-      zIndex: 9999,
-      background: 'rgba(15, 23, 42, 0.45)',
-      backdropFilter: 'blur(8px)',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '16px',
-      color: 'white',
-    }}>
-      <div className="loading-spinner" style={{
-        width: '36px',
-        height: '36px',
-        border: '3px solid rgba(255, 255, 255, 0.1)',
-        borderTop: '3px solid #2563eb',
-        borderRadius: '50%',
-        animation: 'spin 1s linear infinite'
-      }}></div>
-
-      <p style={{
-        color: '#e2e8f0',
-        fontSize: '0.95rem',
-        fontWeight: 600,
-        letterSpacing: '0.05em'
-      }}>
-        Loading...
-      </p>
-
-      <style jsx global>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 9999,
+        background: 'radial-gradient(circle at 50% 30%, #fbf8f1 0%, #f4f0e6 60%, #eae5d8 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 18,
+      }}
+    >
+      <style>{`
+        @keyframes savvey-load-spin { to { transform: rotate(360deg) } }
+        @keyframes savvey-load-pulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.05) } }
+        @media (prefers-reduced-motion: reduce) { .savvey-load-ring, .savvey-load-logo { animation: none !important } }
       `}</style>
+      <div style={{ position: 'relative', width: 84, height: 84, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span
+          className="savvey-load-ring"
+          style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid #d3e6d8', borderTopColor: '#0c4e43', borderRightColor: '#d97746', animation: 'savvey-load-spin 0.9s linear infinite' }}
+        />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          className="savvey-load-logo"
+          src="/logo_new-removebg-preview.png"
+          alt=""
+          style={{ width: 52, height: 52, objectFit: 'contain', animation: 'savvey-load-pulse 1.8s ease-in-out infinite' }}
+        />
+      </div>
+      <p style={{ margin: 0, color: '#0c4e43', fontSize: '0.92rem', fontWeight: 600, letterSpacing: '0.02em' }}>Loading…</p>
     </div>
   );
 }

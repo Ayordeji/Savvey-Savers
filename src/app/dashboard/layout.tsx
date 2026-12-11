@@ -4,7 +4,6 @@ import { db } from '@/lib/db';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
 import Sidebar from './Sidebar';
 import HeaderTitle from './HeaderTitle';
-import DashboardTransitionLoader from './TransitionLoader';
 import styles from './layout.module.css';
 import Link from 'next/link';
 import GlobalHeader from './GlobalHeader';
@@ -111,7 +110,6 @@ export default async function DashboardLayout({
         userRole={user.role}
         agreementHtml={agreementHtml}
       />
-      <DashboardTransitionLoader />
       <Sidebar user={{
         id: user.id,
         name: user.name,

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import { Suspense } from 'react';
 import { DialogProvider } from '@/context/DialogContext';
+import NavigationProgress from '@/components/navigation/NavigationProgress';
 
 export const metadata: Metadata = {
   title: 'Savvey Savers Platform - Rotating Savings & Contribution Management',
@@ -15,6 +17,9 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning>
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         <DialogProvider>
           {children}
         </DialogProvider>
