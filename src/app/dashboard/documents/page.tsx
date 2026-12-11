@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { FileText, Download, Search, Filter } from 'lucide-react';
+import { FileText, Download, Search, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface DocumentItem {
   id: string;
@@ -22,6 +22,8 @@ export default function DocumentsPage() {
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CN' | 'CR' | 'FI' | 'HS'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
     fetch('/api/documents')
@@ -42,6 +44,39 @@ export default function DocumentsPage() {
       d.memberName.toLowerCase().includes(q) ||
       d.memberDisplayId.toLowerCase().includes(q)
     );
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filteredDocs.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedDocs = filteredDocs.slice(pageStart, pageStart + pageSize);
+
+  // Compact list of page numbers, e.g. 1 … 4 5 6 … 20
+  const pageNumbers: (number | '…')[] = [];
+  for (let n = 1; n <= totalPages; n++) {
+    if (n === 1 || n === totalPages || Math.abs(n - currentPage) <= 1) pageNumbers.push(n);
+    else if (pageNumbers[pageNumbers.length - 1] !== '…') pageNumbers.push('…');
+  }
+
+  const goToPage = (n: number) => {
+    setPage(n);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const pageButtonStyle = (active: boolean, disabled = false): React.CSSProperties => ({
+    minWidth: '34px',
+    height: '34px',
+    padding: '0 8px',
+    borderRadius: '8px',
+    border: active ? '1px solid #0E4F45' : '1px solid #E5E7EB',
+    backgroundColor: active ? '#0E4F45' : '#FFFFFF',
+    color: active ? '#FFFFFF' : disabled ? '#D1D5DB' : '#374151',
+    fontSize: '0.8rem',
+    fontWeight: 600,
+    cursor: disabled ? 'not-allowed' : 'pointer',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   });
 
   const badgeColors: Record<string, { bg: string; color: string; label: string }> = {
@@ -70,7 +105,7 @@ export default function DocumentsPage() {
             type="text"
             placeholder="Search by reference, period, or member..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
             style={{ width: '100%', padding: '9px 12px 9px 36px', borderRadius: '8px', border: '1px solid #E5E7EB', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box' }}
           />
         </div>
@@ -87,7 +122,7 @@ export default function DocumentsPage() {
             <button
               key={tab.key}
               type="button"
-              onClick={() => setTypeFilter(tab.key as any)}
+              onClick={() => { setTypeFilter(tab.key as any); setPage(1); }}
               style={{
                 padding: '6px 12px',
                 borderRadius: '8px',
@@ -131,7 +166,7 @@ export default function DocumentsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredDocs.map((doc) => {
+                {pagedDocs.map((doc) => {
                   const badge = badgeColors[doc.type] || badgeColors.CN;
                   return (
                     <tr key={doc.id} style={{ borderBottom: '1px solid #F3F4F6' }}>
@@ -183,6 +218,45 @@ export default function DocumentsPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && filteredDocs.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderTop: '1px solid #ECE8E2' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.8rem', color: '#6B7280', flexWrap: 'wrap' }}>
+              <span>
+                Showing <strong style={{ color: '#111827' }}>{(pageStart + 1).toLocaleString('en-GB')}–{Math.min(pageStart + pageSize, filteredDocs.length).toLocaleString('en-GB')}</strong> of{' '}
+                <strong style={{ color: '#111827' }}>{filteredDocs.length.toLocaleString('en-GB')}</strong>
+              </span>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                Rows per page
+                <select
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                  style={{ padding: '5px 8px', borderRadius: '8px', border: '1px solid #E5E7EB', fontSize: '0.8rem', backgroundColor: '#FFFFFF' }}
+                >
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <button type="button" aria-label="Previous page" disabled={currentPage === 1} onClick={() => goToPage(currentPage - 1)} style={pageButtonStyle(false, currentPage === 1)}>
+                <ChevronLeft size={16} />
+              </button>
+              {pageNumbers.map((n, i) =>
+                n === '…' ? (
+                  <span key={`gap-${i}`} style={{ padding: '0 4px', color: '#9CA3AF', fontSize: '0.8rem' }}>…</span>
+                ) : (
+                  <button key={n} type="button" aria-current={n === currentPage ? 'page' : undefined} onClick={() => goToPage(n)} style={pageButtonStyle(n === currentPage)}>
+                    {n}
+                  </button>
+                )
+              )}
+              <button type="button" aria-label="Next page" disabled={currentPage === totalPages} onClick={() => goToPage(currentPage + 1)} style={pageButtonStyle(false, currentPage === totalPages)}>
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
         )}
       </div>
