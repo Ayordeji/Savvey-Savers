@@ -10,6 +10,8 @@ import Link from 'next/link';
 import GlobalHeader from './GlobalHeader';
 import SessionTimeout from './SessionTimeout';
 import TermsAgreementModal from './TermsAgreementModal';
+import OnboardingCompleteCheck from './OnboardingCompleteCheck';
+import { hasAllocatedCommitment } from '@/lib/onboarding';
 
 export default async function DashboardLayout({
   children,
@@ -52,6 +54,31 @@ export default async function DashboardLayout({
     redirect('/');
   }
 
+  // New members stay in the guided onboarding journey until a collection month is allocated
+  let showOnboardingCompleteCheck = false;
+  if (user.role === 'MEMBER') {
+    let gateToOnboarding = false;
+    try {
+      const memberCommitments = await db.commitment.findMany({
+        where: { memberId: user.id, status: { not: 'CANCELLED' } },
+        select: { collectionMonth: true, status: true },
+      });
+      if (!hasAllocatedCommitment(memberCommitments)) {
+        gateToOnboarding = true;
+      } else {
+        const confirmedPayments = await db.payment.count({
+          where: { userId: user.id, status: { in: ['CONFIRMED', 'PAID', 'RECORDED'] } },
+        });
+        showOnboardingCompleteCheck = confirmedPayments === 0;
+      }
+    } catch (gateErr) {
+      console.warn('DashboardLayout onboarding gate error:', gateErr);
+    }
+    if (gateToOnboarding) {
+      redirect('/onboarding');
+    }
+  }
+
   try {
     const unreadNotifications = await db.notification.findMany({
       where: { userId: user.id, isRead: false }
@@ -76,6 +103,7 @@ export default async function DashboardLayout({
   return (
     <div className={styles.dashboardContainer}>
       <SessionTimeout />
+      {showOnboardingCompleteCheck && <OnboardingCompleteCheck userId={user.id} />}
       <TermsAgreementModal
         initialTermsAccepted={Boolean(user.termsAccepted)}
         userRole={user.role}

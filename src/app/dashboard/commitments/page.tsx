@@ -1434,13 +1434,13 @@ function CommitmentsContent() {
             }}
           >
             <option value="">Payout Year: All</option>
-            <option value="2024">2024</option>
-            <option value="2025">2025</option>
-            <option value="2026">2026</option>
-            <option value="2027">2027</option>
-            <option value="2028">2028</option>
-            <option value="2029">2029</option>
-            <option value="2030">2030</option>
+            {(currentUser?.role === 'MEMBER'
+              // Members only see the cycle years they have commitments in
+              ? Array.from(new Set(commitments.map((c) => Number(c.collectionYear)).filter((y) => !Number.isNaN(y)))).sort((x, y) => x - y)
+              : [2024, 2025, 2026, 2027, 2028, 2029, 2030]
+            ).map((y) => (
+              <option key={y} value={String(y)}>{y}</option>
+            ))}
           </select>
 
           {(searchQuery || statusFilter || monthFilter || yearFilter) && (

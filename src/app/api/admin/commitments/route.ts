@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { cookies } from 'next/headers';
 import { verifyToken, COOKIE_NAME } from '@/lib/auth';
-import { sendTemplatedEmail } from '@/lib/email';
+import { sendTemplatedEmail, sendEmail } from '@/lib/email';
 import { MAX_MONTHLY_SAVING_PER_MEMBER, COUNTED_COMMITMENT_STATUSES } from '@/lib/commitmentLimits';
 
 async function getUserSession() {
@@ -206,7 +206,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Target member not found.' }, { status: 404 });
     }
 
-    if (!member.membershipFeeConfirmed) {
+    // New members can submit their commitment during onboarding before their membership fee
+    // is confirmed; admins must confirm the fee before allocating a collection month (see PUT).
+    if (!member.membershipFeeConfirmed && session.role === 'ADMIN') {
       return NextResponse.json({ error: 'Membership payment has not yet been confirmed.' }, { status: 403 });
     }
 
@@ -394,6 +396,18 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Commitment not found.' }, { status: 404 });
     }
 
+    const isAllocatingMonth =
+      !!collectionMonth &&
+      collectionMonth !== 'To be allocated' &&
+      cmt.collectionMonth === 'To be allocated';
+
+    const cmtMember = isAllocatingMonth ? await db.user.findUnique({ where: { id: cmt.memberId } }) : null;
+    if (isAllocatingMonth && cmtMember && !cmtMember.membershipFeeConfirmed) {
+      return NextResponse.json({
+        error: `Please confirm ${cmtMember.name}'s membership fee before allocating a collection month.`
+      }, { status: 400 });
+    }
+
     // Update
     await db.commitment.update({
       where: { id },
@@ -411,6 +425,28 @@ export async function PUT(request: Request) {
       details: `Admin updated savings commitment record ${id}.`,
       userId: session.id || session?.id
     } });
+
+    // Tell the member their collection month has been allocated
+    if (isAllocatingMonth && cmtMember) {
+      const yr = collectionYear ? parseInt(collectionYear) : cmt.collectionYear;
+      const ref = cmt.displayId || cmt.id;
+      try {
+        await db.notification.create({ data: {
+          userId: cmtMember.id,
+          message: `Your collection month for commitment ${ref} has been allocated: ${collectionMonth} ${yr}.`,
+          type: 'COLLECTION_ALLOCATED',
+          isRead: false
+        } });
+        const firstName = cmtMember.firstName || cmtMember.name?.split(' ')[0] || 'Member';
+        await sendEmail({
+          to: cmtMember.email,
+          subject: `Your collection month has been allocated - ${collectionMonth} ${yr}`,
+          body: `Dear <b>${firstName}</b>,\n\nGood news! Your collection (harvest payout) month for savings commitment <b>${ref}</b> has been allocated to <b>${collectionMonth} ${yr}</b>.\n\nYour personalised dashboard is now ready. Log in to view your savings arrangement:\n<a href="https://www.savveysavers.com/login" style="color: #0E4F45; font-weight: 600;">Log in to Savvey Savers</a>\n\nKind Regards,\n<b>Savvey Savers Network Support</b>`,
+        });
+      } catch (notifyErr) {
+        console.warn('Allocation notification failed:', notifyErr);
+      }
+    }
 
     return NextResponse.json({ success: true });
 

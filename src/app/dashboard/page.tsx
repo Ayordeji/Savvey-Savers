@@ -42,10 +42,12 @@ interface PageProps {
 
 export default async function DashboardPage({ searchParams }: PageProps) {
   let selectedYear = new Date().getFullYear().toString();
+  let yearParamProvided = false;
   try {
     const params = searchParams ? await searchParams : {};
     if (params && typeof params.year === 'string') {
       selectedYear = params.year;
+      yearParamProvided = true;
     }
   } catch (err: any) {
     if (err?.digest === 'DYNAMIC_SERVER_USAGE' || err?.message?.includes('DYNAMIC_SERVER_USAGE')) {
@@ -53,7 +55,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
     }
   }
 
-  const selectedYearNum = parseInt(selectedYear, 10) || new Date().getFullYear();
+  let selectedYearNum = parseInt(selectedYear, 10) || new Date().getFullYear();
 
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
@@ -86,6 +88,36 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   }
 
   const isAdmin = user.role === 'ADMIN';
+
+  // Year options: members only see the cycle years they have commitments in (never years before
+  // their membership began); admins see every year from the first cycle onwards.
+  const currentYearNow = new Date().getFullYear();
+  let availableYears: number[] = [];
+  try {
+    const yearRows = await db.commitment.findMany({
+      where: isAdmin ? { status: { not: 'CANCELLED' } } : { memberId: user.id, status: { not: 'CANCELLED' } },
+      select: { collectionYear: true },
+      distinct: ['collectionYear'],
+    });
+    const cmtYears = yearRows.map((r) => Number(r.collectionYear)).filter((y) => !Number.isNaN(y));
+    if (isAdmin) {
+      const maxYear = Math.max(currentYearNow, ...cmtYears);
+      for (let y = maxYear; y >= 2024; y--) availableYears.push(y);
+    } else if (cmtYears.length > 0) {
+      const minYear = Math.min(...cmtYears);
+      const maxYear = Math.max(...cmtYears);
+      for (let y = maxYear; y >= minYear; y--) availableYears.push(y);
+    }
+  } catch (yearErr) {
+    console.warn('Dashboard: year options query failed', yearErr);
+  }
+  if (availableYears.length === 0) availableYears = [currentYearNow];
+  if (!availableYears.includes(selectedYearNum) && (!isAdmin || !yearParamProvided)) {
+    // Default to the current year if available, otherwise the nearest upcoming cycle, otherwise the latest
+    const upcoming = availableYears.filter((y) => y >= currentYearNow).sort((a, b) => a - b)[0];
+    selectedYearNum = availableYears.includes(currentYearNow) ? currentYearNow : (upcoming ?? availableYears[0]);
+    selectedYear = String(selectedYearNum);
+  }
 
   // Dynamic Metrics Computation directly from verified database records
   let allTimeRevenue = 0;
@@ -422,7 +454,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
             <span>1 Jan – 31 Dec {selectedYear}</span>
             <Calendar size={15} style={{ color: '#57655c', flexShrink: 0 }} />
           </div>
-          <YearSelect selectedYear={selectedYear} />
+          <YearSelect selectedYear={selectedYear} years={availableYears} />
         </div>
       </div>
 

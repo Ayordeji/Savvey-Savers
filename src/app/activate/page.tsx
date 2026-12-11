@@ -5,6 +5,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { CheckCircle2, Eye, EyeOff, Check, X, LogIn } from 'lucide-react';
 import { formatDobInput, validateDob } from '@/lib/dateOfBirth';
 import { normalizeUkPhone } from '@/lib/phone';
+import OnboardingStepper from '@/components/onboarding/OnboardingStepper';
+import OnboardingFooter from '@/components/onboarding/OnboardingFooter';
 // Firebase auth removed — using JWT-based auth
 
 const DEFAULT_SECURITY_QUESTIONS = [
@@ -65,6 +67,8 @@ function ActivationContent() {
   // Step 2 Password Setup & Security Questions
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [securityQuestions, setSecurityQuestions] = useState<string[]>(DEFAULT_SECURITY_QUESTIONS);
   const [selectedQuestions, setSelectedQuestions] = useState<string[]>([]);
   const [answers, setAnswers] = useState<{ [q: string]: string }>({});
@@ -158,16 +162,6 @@ function ActivationContent() {
     setStep(2);
   };
 
-  const handleQuestionToggle = (q: string) => {
-    if (selectedQuestions.includes(q)) {
-      setSelectedQuestions(selectedQuestions.filter((item) => item !== q));
-    } else {
-      if (selectedQuestions.length < 2) {
-        setSelectedQuestions([...selectedQuestions, q]);
-      }
-    }
-  };
-
   const handleAnswerChange = (q: string, val: string) => {
     setAnswers({ ...answers, [q]: val });
   };
@@ -181,8 +175,18 @@ function ActivationContent() {
       return;
     }
 
-    if (selectedQuestions.length < 2) {
-      setError('Please select and answer exactly two security questions.');
+    if (password !== confirmPassword) {
+      setError('Your passwords do not match. Please re-enter them.');
+      return;
+    }
+
+    if (selectedQuestions.length < 2 || !selectedQuestions[0] || !selectedQuestions[1]) {
+      setError('Please select and answer two security questions.');
+      return;
+    }
+
+    if (selectedQuestions[0] === selectedQuestions[1]) {
+      setError('Please choose two different security questions.');
       return;
     }
 
@@ -236,11 +240,9 @@ function ActivationContent() {
           console.warn('Auto sign-in after activation failed:', loginErr);
         }
 
-        // Direct user to Savings Commitment tab (/dashboard/commitments)
-        setTimeout(() => {
-          router.push('/dashboard/commitments');
-          router.refresh();
-        }, 1500);
+        // Continue the guided journey: Account Ready -> Savings Commitment
+        router.push('/onboarding');
+        router.refresh();
       } else {
         setError(data.error || 'Failed to set up account password.');
       }
@@ -353,12 +355,19 @@ function ActivationContent() {
             alt="Savvey Savers"
             style={{ width: '54px', height: '54px', objectFit: 'contain', marginBottom: '12px' }}
           />
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, fontFamily: 'var(--font-family-title)', color: 'var(--text-main)', margin: 0 }}>
-            {step === 1 ? 'Create Your Account' : 'Setup Password & Security'}
+        </div>
+
+        <OnboardingStepper current={step} />
+
+        <div style={{ textAlign: 'center', marginBottom: '22px' }}>
+          <h2 style={{ fontSize: '1.45rem', fontWeight: 800, fontFamily: 'var(--font-family-title)', color: '#111827', margin: 0 }}>
+            {step === 1 ? 'Personal Details' : 'Account Security'}
           </h2>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-            Step {step} of 2 • Savvey Savers Invitation Activation
-          </span>
+          <p style={{ fontSize: '0.88rem', color: '#374151', margin: '6px 0 0', lineHeight: 1.5 }}>
+            {step === 1
+              ? 'Tell us about yourself to set up your membership.'
+              : 'Set your password and security questions to keep your account safe.'}
+          </p>
         </div>
 
         {error && (
@@ -371,10 +380,10 @@ function ActivationContent() {
           <div style={{ textAlign: 'center', padding: '24px 0' }}>
             <CheckCircle2 size={56} style={{ color: 'var(--status-completed)', margin: '0 auto 16px' }} />
             <h3 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
-              Account Setup Complete!
+              Account created
             </h3>
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              Redirecting to your Savings Commitments dashboard...
+              Taking you to the next step...
             </p>
           </div>
         ) : step === 1 ? (
@@ -548,9 +557,9 @@ function ActivationContent() {
             <button
               type="submit"
               className="btn btn-primary"
-              style={{ width: '100%', padding: '12px', borderRadius: '10px', fontWeight: 600, fontSize: '0.95rem', marginTop: '8px', cursor: 'pointer' }}
+              style={{ width: '100%', padding: '13px', borderRadius: '10px', fontWeight: 700, fontSize: '0.95rem', marginTop: '8px', cursor: 'pointer', backgroundColor: '#1F5E3B', color: '#FFFFFF', border: 'none' }}
             >
-              Proceed to Security Setup
+              Continue
             </button>
           </form>
         ) : (
@@ -590,7 +599,7 @@ function ActivationContent() {
               </div>
 
               {/* Password Complexity Checklist (Matching Screenshot 2) */}
-              <div style={{ backgroundColor: '#fff5f5', padding: '12px 16px', borderRadius: '8px', border: '1px solid #fed7d7', fontSize: '0.8rem' }}>
+              <div style={{ backgroundColor: '#F4F8F5', padding: '12px 16px', borderRadius: '8px', border: '1px solid #D3E6D8', fontSize: '0.8rem' }}>
                 <span style={{ fontWeight: 600, color: '#000000', display: 'block', marginBottom: '8px' }}>Password should be:</span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#000000' }}>
@@ -612,38 +621,77 @@ function ActivationContent() {
                 </div>
               </div>
 
+              <div className="form-group" style={{ margin: 0 }}>
+                <label className="form-label" style={{ fontWeight: 600, color: '#334155', fontSize: '0.85rem' }}>Confirm Password *</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="form-input"
+                    style={{ width: '100%', padding: '10px 38px 10px 14px', borderRadius: '8px', border: `1px solid ${confirmPassword && confirmPassword !== password ? '#dc2626' : '#cbd5e1'}` }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    style={{ position: 'absolute', right: '10px', top: '10px', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}
+                  >
+                    {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                {confirmPassword && confirmPassword !== password && (
+                  <span style={{ fontSize: '0.75rem', color: '#dc2626', marginTop: '4px', display: 'block' }}>Passwords do not match.</span>
+                )}
+              </div>
+
               {/* Password Security Questions Section */}
               <div style={{ marginTop: '8px' }}>
-                <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#1e293b', marginBottom: '4px' }}>
-                  Password Security Question (Select Any Two)
+                <h4 style={{ fontSize: '1rem', fontWeight: 700, color: '#111827', marginBottom: '4px' }}>
+                  Security Questions (Select Two)
                 </h4>
-                <p style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '12px' }}>
-                  Choose 2 questions and provide answers for account recovery compliance.
+                <p style={{ fontSize: '0.75rem', color: '#4B5563', marginBottom: '12px' }}>
+                  These help us confirm it&apos;s you if you ever need to reset your password.
                 </p>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {securityQuestions.map((q) => {
-                    const isSelected = selectedQuestions.includes(q);
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {[0, 1].map((slot) => {
+                    const q = selectedQuestions[slot] || '';
+                    const otherQ = selectedQuestions[slot === 0 ? 1 : 0];
                     return (
-                      <div key={q} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 14px', backgroundColor: isSelected ? '#f8fafc' : '#ffffff' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 500, color: '#334155' }}>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleQuestionToggle(q)}
-                            style={{ width: '16px', height: '16px', accentColor: '#1e293b' }}
-                          />
-                          <span>{q}</span>
-                        </label>
-                        {isSelected && (
+                      <div key={slot} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <select
+                          required
+                          value={q}
+                          onChange={(e) => {
+                            const next = [selectedQuestions[0] || '', selectedQuestions[1] || ''];
+                            const prevQ = next[slot];
+                            next[slot] = e.target.value;
+                            setSelectedQuestions(next);
+                            if (prevQ && prevQ !== e.target.value) {
+                              const nextAnswers = { ...answers };
+                              delete nextAnswers[prevQ];
+                              setAnswers(nextAnswers);
+                            }
+                          }}
+                          className="form-select"
+                          style={{ width: '100%', padding: '10px 12px', fontSize: '0.85rem', borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: q ? '#111827' : '#6B7280' }}
+                        >
+                          <option value="">Select security question {slot + 1}</option>
+                          {securityQuestions.filter((opt) => opt !== otherQ).map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                        {q && (
                           <input
                             type="text"
                             required
                             value={answers[q] || ''}
                             onChange={(e) => handleAnswerChange(q, e.target.value)}
-                            placeholder="Enter your answer..."
+                            placeholder="Your answer"
                             className="form-input"
-                            style={{ width: '100%', marginTop: '8px', padding: '8px 12px', fontSize: '0.85rem', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                            style={{ width: '100%', padding: '10px 12px', fontSize: '0.85rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}
                           />
                         )}
                       </div>
@@ -665,13 +713,15 @@ function ActivationContent() {
                   type="submit"
                   disabled={loading}
                   className="btn btn-primary"
-                  style={{ flex: 2, backgroundColor: '#1e293b', color: '#ffffff', borderRadius: '8px', padding: '10px', fontWeight: 600 }}
+                  style={{ flex: 2, backgroundColor: '#1F5E3B', color: '#ffffff', borderRadius: '8px', padding: '12px', fontWeight: 700, border: 'none' }}
                 >
-                  {loading ? 'Setting Up...' : 'Setup password'}
+                  {loading ? 'Setting Up...' : 'Continue'}
                 </button>
               </div>
             </form>
           )}
+
+          <OnboardingFooter showSignOut={false} />
         </div>
 
       {/* --- TERMS & CONDITIONS MODAL OVERLAY --- */}

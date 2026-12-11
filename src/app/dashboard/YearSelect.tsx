@@ -5,9 +5,11 @@ import { ChevronDown } from 'lucide-react';
 
 interface YearSelectProps {
   selectedYear: string;
+  /** Years to offer, newest first. */
+  years: number[];
 }
 
-export default function YearSelect({ selectedYear }: YearSelectProps) {
+export default function YearSelect({ selectedYear, years }: YearSelectProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -28,9 +30,9 @@ export default function YearSelect({ selectedYear }: YearSelectProps) {
         className="year-select-dropdown"
         aria-label="Select savings cycle year"
       >
-        <option value="2026">2026</option>
-        <option value="2025">2025</option>
-        <option value="2024">2024</option>
+        {years.map((y) => (
+          <option key={y} value={String(y)}>{y}</option>
+        ))}
       </select>
       <div className="year-select-chevron">
         <ChevronDown size={14} />
