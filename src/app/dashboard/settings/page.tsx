@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Settings, Plus, Save, Eye, Edit, Trash2, X, MoreVertical, FileText, Bell, ShieldCheck, Database, Upload, Check, ChevronDown, CheckCircle2, AlertCircle, Edit2 } from 'lucide-react';
+import { Settings, Plus, Save, Eye, Edit, Trash2, X, MoreVertical, FileText, Bell, Database, Upload, Check, ChevronDown, CheckCircle2, AlertCircle, Edit2 } from 'lucide-react';
 import { useDialog } from '@/context/DialogContext';
 import { DEFAULT_MEMBERSHIP_AGREEMENT, DEFAULT_FEE_SCHEDULE } from '@/lib/agreements';
 
@@ -29,9 +29,9 @@ function SettingsContent() {
   const dialog = useDialog();
   const searchParams = useSearchParams();
 
-  // Tab State: 'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration'
+  // Tab State: 'commitment' | 'email-templates' | 'business-profile' | 'migration'
   const tabParam = searchParams.get('tab');
-  const [activeTab, setActiveTab] = useState<'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration'>('security');
+  const [activeTab, setActiveTab] = useState<'commitment' | 'email-templates' | 'business-profile' | 'migration'>('commitment');
 
   // Business Profile State
   const [businessProfile, setBusinessProfile] = useState({
@@ -132,7 +132,7 @@ function SettingsContent() {
   };
 
   useEffect(() => {
-    if (tabParam === 'security' || tabParam === 'commitment' || tabParam === 'email-templates' || tabParam === 'migration') {
+    if (tabParam === 'commitment' || tabParam === 'email-templates' || tabParam === 'migration') {
       setActiveTab(tabParam);
     }
   }, [tabParam]);
@@ -154,9 +154,6 @@ function SettingsContent() {
   // Modals for Top Banner
   const [activeTopModal, setActiveTopModal] = useState<'NONE' | 'AGREEMENT' | 'FEE_SCHEDULE' | 'REVIEWS'>('NONE');
 
-  // 1. Security Questions State
-  const [securityQuestions, setSecurityQuestions] = useState<string[]>([]);
-  const [newSecurityQuestion, setNewSecurityQuestion] = useState('');
 
   // 2. Collection Month Configuration per Amount State
   const ALL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -214,7 +211,6 @@ function SettingsContent() {
         setAmounts(data.commitmentAmounts || []);
         if (data.membershipAgreement) setMembershipAgreement(data.membershipAgreement);
         if (data.feeSchedule) setFeeSchedule(data.feeSchedule);
-        setSecurityQuestions(data.securityQuestions || []);
         setCollectionMonthsMap(data.collectionMonthsMap || {});
         if (data.notificationSettings) {
           setNotificationSettings(data.notificationSettings);
@@ -263,27 +259,7 @@ function SettingsContent() {
     }
   };
 
-  // --- Security Questions Handlers ---
-  const handleAddSecurityQuestion = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = newSecurityQuestion.trim();
-    if (!q) return;
-    if (securityQuestions.includes(q)) {
-      dialog.alert('Duplicate Question', 'This security question already exists.');
-      return;
-    }
-    const updated = [...securityQuestions, q];
-    setSecurityQuestions(updated);
-    setNewSecurityQuestion('');
-    handleSaveSettingKey('securityQuestions', updated, 'Security Questions');
-  };
 
-  const handleDeleteSecurityQuestion = async (index: number) => {
-    if (!(await dialog.confirm('Delete Question', 'Are you sure you want to remove this security question?'))) return;
-    const updated = securityQuestions.filter((_, i) => i !== index);
-    setSecurityQuestions(updated);
-    handleSaveSettingKey('securityQuestions', updated, 'Security Questions');
-  };
 
   // --- Collection Month Handlers ---
   const isMonthEnabled = (monthName: string) => {
@@ -411,11 +387,10 @@ function SettingsContent() {
   const enabledNotificationsCount = Object.values(notificationSettings).filter(Boolean).length;
   const configuredCollectionMonthsCount = Object.keys(collectionMonthsMap).length;
 
-  type MainTab = 'security' | 'commitment' | 'email-templates' | 'business-profile' | 'migration';
+  type MainTab = 'commitment' | 'email-templates' | 'business-profile' | 'migration';
   type CommitmentSubTab = 'overview' | 'collection_month' | 'notifications' | 'saving_goals' | 'commitment_amounts';
 
   const sectionTitles: Record<MainTab, string> = {
-    security: 'Security Questions',
     commitment: 'Manage Commitments',
     'email-templates': 'Email Templates',
     'business-profile': 'Business Profile',
@@ -423,7 +398,6 @@ function SettingsContent() {
   };
 
   const sectionSubtitles: Record<MainTab, string> = {
-    security: 'Configure security verification questions used for administrative identity validation.',
     commitment: 'Configure rotating savings cycle rules, collection availability, notifications, and commitment amounts.',
     'email-templates': 'Customize and manage automated transactional emails sent to platform savers.',
     'business-profile': 'Store Savvey Savers legal, bank, and fee configuration for automated notices, receipts, and invoices.',
@@ -498,7 +472,6 @@ function SettingsContent() {
       {/* ── RESPONSIVE HORIZONTAL TAB NAVIGATION BAR ── */}
       <div className="settings-tab-bar">
         {[
-          { key: 'security' as const, label: 'Security Questions', icon: ShieldCheck },
           { key: 'commitment' as const, label: 'Manage Commitments', icon: Settings },
           { key: 'email-templates' as const, label: 'Email Templates', icon: FileText },
           { key: 'business-profile' as const, label: 'Business Profile', icon: Bell },
@@ -567,139 +540,6 @@ function SettingsContent() {
         </div>
       ) : (
         <>
-          {/* ─────────────────────────────── TAB 1: SECURITY QUESTION ─────────────────────────────── */}
-          {activeTab === 'security' && (
-            <div className="settings-two-col-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: '24px', alignItems: 'start' }}>
-              {/* Main Card: Add & List Security Questions */}
-              <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', border: '1px solid #ECE8E2', padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#111827', margin: 0, fontFamily: 'var(--font-family-title)' }}>
-                    Security Questions Setup
-                  </h3>
-                  <p style={{ fontSize: '0.82rem', color: '#6B7280', marginTop: '4px', margin: 0 }}>
-                    Admins and members are verified with these questions to authenticate identity when signing in from new devices or confirming payout adjustments.
-                  </p>
-                </div>
-
-                {/* Add New Question Form */}
-                <form onSubmit={handleAddSecurityQuestion} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <input
-                    type="text"
-                    placeholder="Enter new security question, e.g. What was your childhood nickname?"
-                    value={newSecurityQuestion}
-                    onChange={(e) => setNewSecurityQuestion(e.target.value)}
-                    style={{
-                      flex: 1,
-                      minWidth: '220px',
-                      backgroundColor: '#FAF9F6',
-                      border: '1px solid #ECE8E2',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      fontSize: '0.85rem',
-                      color: '#111827',
-                      outline: 'none'
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    style={{
-                      backgroundColor: '#1B4332',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '10px',
-                      padding: '10px 18px',
-                      fontWeight: 600,
-                      fontSize: '0.84rem',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      transition: 'background-color 0.15s ease'
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#0c4e43'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#1B4332'}
-                  >
-                    <Plus size={15} />
-                    <span>Add Question</span>
-                  </button>
-                </form>
-
-                {/* Questions List */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#6B7280', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Active Security Questions ({securityQuestions.length})
-                  </div>
-
-                  {securityQuestions.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '32px', color: '#9CA3AF', fontSize: '0.88rem', border: '1px dashed #ECE8E2', borderRadius: '12px', backgroundColor: '#FAF9F6' }}>
-                      No security questions configured yet. Add your first question above.
-                    </div>
-                  ) : (
-                    securityQuestions.map((q, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '14px 18px',
-                          backgroundColor: '#FAF9F6',
-                          border: '1px solid #ECE8E2',
-                          borderRadius: '12px',
-                          gap: '12px'
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={{ fontFamily: 'monospace', fontSize: '0.75rem', fontWeight: 700, color: '#0c4e43', backgroundColor: '#EAF5EE', padding: '2px 8px', borderRadius: '6px' }}>
-                            Q{idx + 1}
-                          </span>
-                          <span style={{ fontSize: '0.88rem', color: '#111827', fontWeight: 500 }}>
-                            {q}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSecurityQuestion(idx)}
-                          aria-label="Delete question"
-                          style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', padding: '6px', borderRadius: '6px' }}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Side Info Cards */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', border: '1px solid #ECE8E2', padding: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#EAF5EE', color: '#2E7D32', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Check size={16} />
-                    </div>
-                    <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#111827' }}>Why this matters</span>
-                  </div>
-                  <p style={{ fontSize: '0.82rem', color: '#6B7280', lineHeight: 1.5, margin: 0 }}>
-                    Security verification questions provide a resilient 2-factor barrier safeguarding member savings schedules and preventing unauthorized withdrawals.
-                  </p>
-                </div>
-
-                <div style={{ backgroundColor: '#FAF9F6', borderRadius: '16px', border: '1px solid #ECE8E2', padding: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', backgroundColor: '#FEF3C7', color: '#B45309', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <AlertCircle size={16} />
-                    </div>
-                    <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#111827' }}>Recovery Protocol</span>
-                  </div>
-                  <p style={{ fontSize: '0.82rem', color: '#6B7280', lineHeight: 1.5, margin: 0 }}>
-                    If a member forgets their security answers, identity recovery mandates manual administrative confirmation with government photo ID.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* ─────────────────────────────── TAB 2: MANAGE COMMITMENTS ─────────────────────────────── */}
           {activeTab === 'commitment' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
